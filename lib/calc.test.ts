@@ -1,0 +1,171 @@
+import { describe, expect, it } from "vitest";
+import {
+  averageMargin,
+  costBreakdown,
+  marginLevel,
+  money,
+  orderProfit,
+  percent,
+  peso,
+  priceResult,
+  round2,
+  shopOverheadPerMinute,
+  unitPrice,
+  wearPerSide,
+  type CostInput,
+} from "./calc";
+
+// The required case from the brief: an A3 wire-bound wall calendar.
+const a3Calendar: CostInput = {
+  parts: [
+    { kind: "printed", label: "Cover", sheets: 1, spoilage: 0, sides: 1, paperUnitPrice: 9.0, inkCostPerSide: 4.2 },
+    { kind: "printed", label: "Inside pages", sheets: 12, spoilage: 1, sides: 1, paperUnitPrice: 6.5, inkCostPerSide: 4.2 },
+    { kind: "component", label: "Wire-o and hanger", quantity: 1, unitPrice: 12.0 },
+    { kind: "component", label: "Backing board", quantity: 1, unitPrice: 8.0 },
+    { kind: "component", label: "Sleeve", quantity: 1, unitPrice: 5.0 },
+  ],
+  minutesPerPiece: 12,
+  hourValue: 90,
+  wearPerSide: 0.8,
+  monthlyOverhead: 4800,
+  hoursPerMonth: 160,
+};
+
+describe("A3 wall calendar (required test case)", () => {
+  const cost = costBreakdown(a3Calendar);
+  const result = priceResult(cost, 350);
+
+  it("counts 13 printed sides; the spoiled sheet adds paper only", () => {
+    expect(cost.printedSides).toBe(13);
+    expect(cost.parts[1].lines[0].amount).toBe(84.5); // 13 sheets × 6.50
+    expect(cost.parts[1].lines[1].amount).toBe(50.4); // 12 sides × 4.20
+  });
+
+  it("materials 173.10", () => {
+    expect(cost.materials).toBe(173.1);
+    // ink across both printed parts: 13 sides × 4.20
+    expect(round2(cost.parts[0].lines[1].amount + cost.parts[1].lines[1].amount)).toBe(54.6);
+  });
+
+  it("time 18.00", () => {
+    expect(cost.time.amount).toBe(18);
+  });
+
+  it("overhead 16.40 (wear 10.40 + shop 6.00)", () => {
+    expect(cost.wear.amount).toBe(10.4);
+    expect(cost.shop.amount).toBe(6);
+    expect(cost.shopPerMinute).toBe(0.5);
+    expect(cost.overhead).toBe(16.4);
+  });
+
+  it("total cost 207.50", () => {
+    expect(cost.totalCost).toBe(207.5);
+  });
+
+  it("at ₱350.00: profit 142.50, margin 40.7%, you keep 160.50", () => {
+    expect(result.profit).toBe(142.5);
+    expect(percent(result.margin)).toBe("40.7%");
+    expect(result.margin).toBeCloseTo(0.407142857, 8);
+    expect(result.youKeep).toBe(160.5);
+    expect(marginLevel(result.margin)).toBe("good");
+  });
+
+  it("order of 20 with customer-paid delivery is ₱2,850.00", () => {
+    const order = orderProfit(20, result.profit, "customer", 60);
+    expect(order).toBe(2850);
+    expect(peso(order)).toBe("₱2,850.00");
+  });
+
+  it("delivering ourselves takes the fuel amount off the order", () => {
+    expect(orderProfit(20, result.profit, "we_deliver", 60)).toBe(2790);
+    expect(orderProfit(20, result.profit, "we_deliver", null)).toBe(2850);
+  });
+
+  it("line details read the way the breakdown shows them", () => {
+    expect(cost.parts[1].lines[0].detail).toBe("13 sheets × 6.50 (12 + 1 spoiled)");
+    expect(cost.parts[1].lines[1].detail).toBe("12 sides × 4.20");
+    expect(cost.time.detail).toBe("12 min at 90.00 per hour");
+    expect(cost.wear.detail).toBe("13 sides × 0.80");
+    expect(cost.shop.detail).toBe("12 min × 0.50");
+  });
+});
+
+describe("library-derived prices", () => {
+  it("unit price is pack price ÷ pack size", () => {
+    expect(unitPrice(900, 100)).toBe(9);
+    expect(unitPrice(650, 100)).toBe(6.5);
+    expect(unitPrice(100, 0)).toBe(0);
+  });
+
+  it("wear per side, direct or price ÷ lifetime pages", () => {
+    expect(wearPerSide({ mode: "direct", wearPerSide: 0.8 })).toBe(0.8);
+    expect(wearPerSide({ mode: "lifetime", printerPrice: 16000, lifetimePages: 20000 })).toBe(0.8);
+    expect(wearPerSide({ mode: "lifetime", printerPrice: 16000, lifetimePages: 0 })).toBe(0);
+  });
+
+  it("shop overhead per minute", () => {
+    expect(shopOverheadPerMinute(4800, 160)).toBe(0.5);
+    expect(shopOverheadPerMinute(4800, 0)).toBe(0);
+  });
+
+  it("unrounded unit prices still give centavo lines", () => {
+    const cost = costBreakdown({
+      ...a3Calendar,
+      parts: [{ kind: "printed", label: "Stickers", sheets: 3, spoilage: 0, sides: 1, paperUnitPrice: 1000 / 3, inkCostPerSide: 0 }],
+    });
+    expect(cost.parts[0].lines[0].amount).toBe(1000);
+  });
+});
+
+describe("double-sided printing", () => {
+  it("doubles ink and wear sides but not paper", () => {
+    const cost = costBreakdown({
+      ...a3Calendar,
+      parts: [{ kind: "printed", label: "Flyer", sheets: 10, spoilage: 2, sides: 2, paperUnitPrice: 2, inkCostPerSide: 1.5 }],
+    });
+    expect(cost.printedSides).toBe(20);
+    expect(cost.parts[0].lines[0].amount).toBe(24); // 12 sheets × 2
+    expect(cost.parts[0].lines[1].amount).toBe(30); // 20 sides × 1.50
+    expect(cost.wear.amount).toBe(16); // 20 × 0.80
+  });
+});
+
+describe("margin pill levels", () => {
+  it("30% and above good, 15 to 30 warning, under 15 bad", () => {
+    expect(marginLevel(0.3)).toBe("good");
+    expect(marginLevel(0.2999)).toBe("good"); // shows as 30.0%
+    expect(marginLevel(0.2994)).toBe("warn"); // shows as 29.9%
+    expect(marginLevel(0.15)).toBe("warn");
+    expect(marginLevel(0.1494)).toBe("bad");
+    expect(marginLevel(-0.2)).toBe("bad");
+    expect(marginLevel(null)).toBe("bad");
+  });
+
+  it("average margin is the simple mean", () => {
+    expect(averageMargin([0.41, 0.48, 0.22, 0.09])).toBeCloseTo(0.3, 10);
+    expect(averageMargin([null])).toBeNull();
+  });
+});
+
+describe("formatting", () => {
+  it("pesos with two decimals and separators", () => {
+    expect(peso(2850)).toBe("₱2,850.00");
+    expect(peso(-12.5)).toBe("−₱12.50");
+    expect(money(1234567.891)).toBe("1,234,567.89");
+    expect(peso(0)).toBe("₱0.00");
+  });
+
+  it("rounding is half away from zero and ignores float noise", () => {
+    expect(round2(1.005)).toBe(1.01);
+    expect(round2(13 * 4.2)).toBe(54.6);
+    expect(round2(-2.345)).toBe(-2.35);
+  });
+
+  it("a loss shows a negative profit and margin", () => {
+    const cost = costBreakdown(a3Calendar);
+    const r = priceResult(cost, 200);
+    expect(r.profit).toBe(-7.5);
+    expect(percent(r.margin)).toBe("−3.8%");
+    expect(priceResult(cost, 0).margin).toBeNull();
+  });
+});
