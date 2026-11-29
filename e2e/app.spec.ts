@@ -323,13 +323,28 @@ test("photos that match a template load its recipe", async () => {
 });
 
 test("with no AI key, the photo step falls back to manual entry", async () => {
-  // Real route, no mock: this server runs without ANTHROPIC_API_KEY.
+  // Locally the real route runs without ANTHROPIC_API_KEY. A deployed app may
+  // have a key, so there its "no key" reply is mocked to avoid a billed call.
+  if (process.env.E2E_BASE_URL) {
+    await page.route("**/api/draft", (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({
+          ok: false,
+          reason: "no_key",
+          message: "Drafting from photos is not switched on yet, so enter the parts by hand.",
+        }),
+      }),
+    );
+  }
   await page.goto("/new/photos");
   await page.getByTestId("upload-input").setInputFiles(photos.slice(0, 2));
   await page.getByRole("button", { name: "Done · 2" }).click();
   await expect(page.getByRole("heading", { name: "What is it made of?" })).toBeVisible();
   await expect(page.getByText("Drafting from photos is not switched on yet, so enter the parts by hand.")).toBeVisible();
   await expect(page.locator(".thumb-head img")).toBeVisible();
+  await page.unroute("**/api/draft");
 });
 
 test("sign out and back in keeps everything", async () => {

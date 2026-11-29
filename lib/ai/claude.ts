@@ -65,7 +65,13 @@ export async function draftFromPhotos(
   // Haiku has no server-side refusal fallback; the others retry a declined request on a recommended model.
   const fallback = /haiku/i.test(model) ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const };
 
-  const client = new Anthropic({ timeout: 55_000, maxRetries: 1 });
+  // An organization-wide key (not scoped to one workspace) must name the workspace to bill.
+  const workspace = process.env.ANTHROPIC_WORKSPACE_ID?.trim();
+  const client = new Anthropic({
+    timeout: 55_000,
+    maxRetries: 1,
+    ...(workspace ? { defaultHeaders: { "anthropic-workspace-id": workspace } } : {}),
+  });
   const content: Anthropic.Beta.BetaContentBlockParam[] = [];
   images.forEach((img, i) => {
     content.push({ type: "text", text: `Photo ${i + 1}` });
