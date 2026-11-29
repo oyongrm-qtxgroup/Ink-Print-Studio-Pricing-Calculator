@@ -4,6 +4,8 @@ const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
 
 export default defineConfig({
   testDir: "e2e",
+  // The billed real-scan test only runs when asked for.
+  testIgnore: process.env.REAL_SCAN ? [] : ["**/real-scan.spec.ts"],
   timeout: 120_000,
   expect: { timeout: 20_000 },
   workers: 1,
