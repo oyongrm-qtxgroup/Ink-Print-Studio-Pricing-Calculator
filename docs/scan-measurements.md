@@ -14,3 +14,4 @@ suggested, template matched, no ink/labor/printer listed as a part.
 | --- | ---: | ---: | ---: | ---: | :---: |
 | claude-opus-5-5 | 7,200 | 611 | 0.0410 | 11.0 s | 9/9 |
 | claude-sonnet-5-5 | 7,200 | 412 | 0.0185 | 6.0 s | 9/9 |
+| claude-haiku-5-5 | 7,200 | 1,267 | 0.0014 | 8.8 s | 8/9 (copied "[binding]" into the name; fixed below) |

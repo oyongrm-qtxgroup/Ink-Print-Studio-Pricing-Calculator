@@ -47,6 +47,22 @@ describe("sanitizeModelDraft", () => {
     expect(dropped).toEqual(["Gold foil ₱5.00", "Chipboard"]);
   });
 
+  it("accepts a library name with a copied trailing label, and nothing looser", () => {
+    const { draft, dropped } = sanitizeModelDraft(
+      {
+        ...reply,
+        parts: [
+          { ...reply.parts[0], candidate_items: ["Cover paper 250gsm A3 (A3)", "Gloss paper 200gsm"] },
+          { ...reply.parts[2], candidate_items: ["Wire-o and hanger [binding]", "Wire-o"] },
+        ],
+      },
+      names,
+    );
+    expect(draft.parts[0].candidate_items).toEqual(["Cover paper 250gsm A3"]);
+    expect(draft.parts[1].candidate_items).toEqual(["Wire-o and hanger"]);
+    expect(dropped).toEqual(["Gloss paper 200gsm", "Wire-o"]);
+  });
+
   it("a paper name offered for a component (or the reverse) is dropped", () => {
     const { draft } = sanitizeModelDraft(
       { ...reply, parts: [{ ...reply.parts[2], candidate_items: ["Gloss paper 200gsm A3"] }] },

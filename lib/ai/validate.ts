@@ -33,7 +33,9 @@ export function sanitizeModelDraft(raw: ModelDraft, names: LibraryNames): { draf
     const lookup = kind === "printed" ? paperByKey : itemByKey;
     const candidates: string[] = [];
     for (const c of p.candidate_items ?? []) {
-      const hit = lookup.get(norm(c));
+      // Exact library name first; then the same name with a copied trailing
+      // label such as " [binding]" or " (A3)" removed. Nothing else is accepted.
+      const hit = lookup.get(norm(c)) ?? lookup.get(norm(c.replace(/\s*[[(][^\])]{1,30}[\])]\s*$/, "")));
       if (hit) {
         if (!candidates.includes(hit)) candidates.push(hit);
       } else if (clean(c, 120)) {

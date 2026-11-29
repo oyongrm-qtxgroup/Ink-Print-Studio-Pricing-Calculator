@@ -29,22 +29,33 @@ Rules:
 - product_name: short and plain, like "Wall calendar A3". Labels: short, like "Cover", "Inside pages", "Wire-o binding".`;
 
 function libraryText(names: LibraryNames): string {
-  const papers = names.papers.length
-    ? names.papers.map((p) => `- ${p.name}${p.size ? ` (${p.size})` : ""}`).join("\n")
-    : "- (none yet)";
-  const items = names.items.length ? names.items.map((i) => `- ${i.name} [${i.kind}]`).join("\n") : "- (none yet)";
-  const templates = names.templates.length
-    ? names.templates.map((t) => `- ${t.name}${t.type || t.size ? ` (${[t.type, t.size].filter(Boolean).join(", ")})` : ""}`).join("\n")
-    : "- (none yet)";
-  return `Her price library. Choose candidate_items only from these exact names.
+  // Each line holds a name and nothing else, so there is no extra text for the
+  // model to copy into a name. Size and kind are given by the headings.
+  const group = <T,>(list: T[], key: (x: T) => string) => {
+    const out = new Map<string, T[]>();
+    for (const x of list) out.set(key(x), [...(out.get(key(x)) ?? []), x]);
+    return out;
+  };
+  const lines = (list: string[]) => (list.length ? list.map((n) => `- ${n}`).join("\n") : "- (none yet)");
 
-Papers (for printed parts):
-${papers}
+  const paperGroups = [...group(names.papers, (p) => p.size ?? "Other size").entries()]
+    .map(([size, list]) => `${size} papers:\n${lines(list.map((p) => p.name))}`)
+    .join("\n\n");
+  const kindTitle = { binding: "Binding", extra: "Extras", packaging: "Packaging" } as const;
+  const itemGroups = (["binding", "extra", "packaging"] as const)
+    .map((k) => `${kindTitle[k]}:\n${lines(names.items.filter((i) => i.kind === k).map((i) => i.name))}`)
+    .join("\n\n");
+  const templates = lines(names.templates.map((t) => t.name));
 
-Binding, extras and packaging (for component parts):
-${items}
+  return `Her price library. candidate_items must be copied exactly from the names below, one name per item, without the heading.
 
-Saved templates (for template_match):
+PAPERS (for printed parts)
+${paperGroups || "- (none yet)"}
+
+ITEMS (for component parts)
+${itemGroups}
+
+SAVED TEMPLATES (for template_match)
 ${templates}
 
 Draft the parts list for the product in the photos.`;
