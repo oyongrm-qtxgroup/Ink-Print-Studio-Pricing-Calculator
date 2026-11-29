@@ -1,0 +1,100 @@
+// Server-only: asks Claude to draft a parts list from product photos.
+// Imported only by the /api/draft route handler; the API key is read from a
+// server environment variable and never reaches the browser.
+import Anthropic from "@anthropic-ai/sdk";
+import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { ModelDraft, type DraftUsage, type LibraryNames } from "./schema";
+
+export const DEFAULT_MODEL = "claude-opus-5-5";
+
+export type ImageMediaType = "image/jpeg" | "image/png" | "image/webp";
+
+export class DraftRefusedError extends Error {}
+export class DraftIncompleteError extends Error {}
+
+const SYSTEM = `You help a one-person print shop in the Philippines see the real cost of the products she makes.
+
+You will see up to six photos of ONE finished product. They may show the whole product, the cover, one typical inside page, the binding, the back, extras or packaging. Read all photos together and describe the product as a list of parts, so the shop can cost it from her own price library.
+
+Rules:
+- Never state a price, cost, peso amount or time. You only describe the product.
+- candidate_items must be exact names copied from the library list in the message. Best first, at most 3. If nothing in the library fits a part, return an empty list for it; do not invent names.
+- A printed part is anything printed on paper or card: cover, inside pages, a sticker sheet, a card, an insert, a printed envelope. Give sheets per finished piece, printed sides per sheet (1 or 2), and color_mode ("color" or "bw").
+- Not every page is photographed. For calendars, planners and booklets assume the usual count (for example 12 monthly pages) and use confidence "medium" for such a guess.
+- Paper weight and finish cannot be seen. If several library papers could fit a part, list them and use "medium" or "low". Use "high" only when one library item clearly fits.
+- A component part is anything bought ready-made and used per piece: binding (wire-o, staples, rings, spiral), hanger, backing board, ribbon, sleeve, bag, plain envelope. Give quantity per finished piece.
+- Give each part its own row when it uses a different material. Do not list ink, labor or the printer as parts.
+- size_options: the finished paper size names (A4, A3, A5, Letter, 4R and so on), best first, at most 2. Use size_confidence "high" only when the size is clear.
+- template_match: if this is clearly the same product as one of her saved templates, give that template's exact name; otherwise null.
+- product_name: short and plain, like "Wall calendar A3". Labels: short, like "Cover", "Inside pages", "Wire-o binding".`;
+
+function libraryText(names: LibraryNames): string {
+  const papers = names.papers.length
+    ? names.papers.map((p) => `- ${p.name}${p.size ? ` (${p.size})` : ""}`).join("\n")
+    : "- (none yet)";
+  const items = names.items.length ? names.items.map((i) => `- ${i.name} [${i.kind}]`).join("\n") : "- (none yet)";
+  const templates = names.templates.length
+    ? names.templates.map((t) => `- ${t.name}${t.type || t.size ? ` (${[t.type, t.size].filter(Boolean).join(", ")})` : ""}`).join("\n")
+    : "- (none yet)";
+  return `Her price library. Choose candidate_items only from these exact names.
+
+Papers (for printed parts):
+${papers}
+
+Binding, extras and packaging (for component parts):
+${items}
+
+Saved templates (for template_match):
+${templates}
+
+Draft the parts list for the product in the photos.`;
+}
+
+export interface DraftResult {
+  parsed: ModelDraft;
+  usage: DraftUsage;
+}
+
+export async function draftFromPhotos(
+  images: { data: string; mediaType: ImageMediaType }[],
+  names: LibraryNames,
+): Promise<DraftResult> {
+  const model = process.env.ANTHROPIC_MODEL?.trim() || DEFAULT_MODEL;
+  const effortEnv = process.env.ANTHROPIC_EFFORT?.trim();
+  const effort = effortEnv === "low" || effortEnv === "high" ? effortEnv : "medium";
+  // Haiku has no server-side refusal fallback; the others retry a declined request on a recommended model.
+  const fallback = /haiku/i.test(model) ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const };
+
+  const client = new Anthropic({ timeout: 55_000, maxRetries: 1 });
+  const content: Anthropic.Beta.BetaContentBlockParam[] = [];
+  images.forEach((img, i) => {
+    content.push({ type: "text", text: `Photo ${i + 1}` });
+    content.push({ type: "image", source: { type: "base64", media_type: img.mediaType, data: img.data } });
+  });
+  content.push({ type: "text", text: libraryText(names) });
+
+  const response = await client.beta.messages.parse({
+    model,
+    max_tokens: 16000,
+    system: SYSTEM,
+    messages: [{ role: "user", content }],
+    output_config: { format: betaZodOutputFormat(ModelDraft), effort },
+    ...fallback,
+  });
+
+  if (response.stop_reason === "refusal") throw new DraftRefusedError("The model declined to read these photos.");
+  if (response.stop_reason === "max_tokens" || !response.parsed_output) {
+    throw new DraftIncompleteError("The model's reply was incomplete.");
+  }
+  const u = response.usage;
+  return {
+    parsed: response.parsed_output,
+    usage: {
+      model: response.model,
+      input_tokens: u.input_tokens,
+      output_tokens: u.output_tokens,
+      cache_read_input_tokens: u.cache_read_input_tokens ?? 0,
+      cache_creation_input_tokens: u.cache_creation_input_tokens ?? 0,
+    },
+  };
+}
