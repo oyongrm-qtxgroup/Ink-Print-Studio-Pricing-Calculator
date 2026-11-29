@@ -374,3 +374,4 @@ input[type="range"] { width: 100%; accent-color: var(--cyan); margin: 0; height:
 .loading { padding: 48px 16px; display: flex; justify-content: center; color: var(--ink-2); }
 .photos-strip { display: flex; gap: 8px; overflow-x: auto; }
 .photos-strip img { width: 64px; height: 64px; border-radius: 8px; object-fit: cover; border: 1px solid var(--line); flex: none; }
+.text-good { color: var(--good); } .text-warn { color: var(--warn); } .text-bad { color: var(--bad); }

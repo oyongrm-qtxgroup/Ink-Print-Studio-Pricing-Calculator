@@ -1,0 +1,450 @@
+"use client";
+import { useState } from "react";
+import { rate } from "@/lib/calc";
+import type { ColorMode } from "@/lib/calc";
+import { saveInkRate } from "@/lib/data";
+import type { Draft } from "@/lib/draft";
+import { missingFor, newPart, norm, type Missing } from "@/lib/recipe";
+import { CATEGORY_LABEL, type AiField, type Category, type Library, type Material, type Part, type Product } from "@/lib/types";
+import { useApp } from "./AppProvider";
+import { COLOR_LABEL, InkCostInput, MaterialForm, SizeChips } from "./forms";
+import { Chip, ErrorText, Sheet, Stepper } from "./ui";
+
+export const PRODUCT_TYPES = ["Calendar", "Sticker sheet", "Invitation set", "Greeting card", "Planner", "Notebook", "Photo print", "Other"];
+const SHEET_CHIPS = [1, 2, 4, 6, 12, 24];
+
+export const without = (list: AiField[], f: AiField) => list.filter((x) => x !== f);
+
+/** Values the AI could not see or was unsure of, still to be answered on this step. */
+export function partsGaps(product: Product, lib: Library): Missing[] {
+  return missingFor(product, lib).filter((m) => m.type !== "minutes" && m.type !== "price");
+}
+
+function uniqueById(list: (Material | undefined)[]): Material[] {
+  const seen = new Set<string>();
+  const out: Material[] = [];
+  for (const m of list) if (m && !seen.has(m.id)) (seen.add(m.id), out.push(m));
+  return out;
+}
+
+export function PartsStep({
+  draft,
+  library,
+  update,
+  photoUrl,
+}: {
+  draft: Draft;
+  library: Library;
+  update: (fn: (p: Product) => Product) => void;
+  photoUrl?: string;
+}) {
+  const { sb, reload } = useApp();
+  const p = draft.product;
+  const [adding, setAdding] = useState<{ partKey?: string; category?: Category; kind: "printed" | "component" } | null>(null);
+  const gaps = partsGaps(p, library);
+  const papers = library.materials.filter((m) => m.category === "paper");
+  const others = library.materials.filter((m) => m.category !== "paper");
+  const printed = p.parts.filter((x) => x.kind === "printed");
+  const components = p.parts.filter((x) => x.kind === "component");
+  const missingOf = (i: number, t: Missing["type"]) => gaps.some((g) => g.type === t && "part" in g && g.part === i);
+  const idx = (part: Part) => p.parts.findIndex((x) => x.key === part.key);
+
+  const setPart = (key: string, patch: Partial<Part>, cleared: AiField[] = []) =>
+    update((prod) => ({
+      ...prod,
+      parts: prod.parts.map((x) =>
+        x.key === key ? { ...x, ...patch, ai_fields: x.ai_fields.filter((f) => !cleared.includes(f)) } : x,
+      ),
+    }));
+  const removePart = (key: string) => update((prod) => ({ ...prod, parts: prod.parts.filter((x) => x.key !== key) }));
+  const addPart = (part: Part) => update((prod) => ({ ...prod, parts: [...prod.parts, part] }));
+
+  function paperOptions(part: Part): Material[] {
+    const cand = (part.candidates ?? []).map((n) => papers.find((m) => norm(m.name) === norm(n)));
+    const selected = papers.find((m) => m.id === part.material_id);
+    const sameSize = p.size ? papers.filter((m) => norm(m.paper_size) === norm(p.size)) : [];
+    return uniqueById([selected, ...cand, ...sameSize, ...papers]);
+  }
+
+  const sourceLine =
+    draft.meta.source === "ai"
+      ? `${draft.meta.photoCount ?? p.photos.length} photo${(draft.meta.photoCount ?? p.photos.length) === 1 ? "" : "s"} · new recipe`
+      : draft.meta.source === "template"
+        ? `from template${draft.meta.templateMatch ? ` “${draft.meta.templateMatch.name}”` : ""}`
+        : draft.meta.source === "edit"
+          ? "saved product"
+          : "entered by hand";
+
+  return (
+    <div className="stack" style={{ gap: 16 }}>
+      <div className="thumb-head">
+        {photoUrl ? <img className="sw" src={photoUrl} alt="" /> : <i className="sw none" aria-hidden="true" />}
+        <div>
+          <b>
+            {p.name || "New product"}
+            {p.size ? ` · ${p.size}` : ""}
+          </b>
+          <small>{sourceLine}</small>
+        </div>
+      </div>
+
+      {draft.meta.notice && <p className="notice warn">{draft.meta.notice}</p>}
+      {(draft.meta.source === "ai" || draft.meta.templateMatch) && (
+        <div className="ai-legend" aria-label="Legend">
+          <span><i className="k-ai" />AI filled this in</span>
+          <span><i className="k-ask" />Needs your answer</span>
+        </div>
+      )}
+      {draft.meta.dropped && draft.meta.dropped.length > 0 && (
+        <p className="help">
+          The AI also mentioned {draft.meta.dropped.join(", ")}, which {draft.meta.dropped.length === 1 ? "is" : "are"} not in your materials yet.
+        </p>
+      )}
+
+      {/* ---------- the product itself ---------- */}
+      <div className="stack" style={{ gap: 14 }}>
+        <div className="field">
+          <label className="label" htmlFor="product-name">
+            Product name
+          </label>
+          <div className={`input${p.ai_fields.includes("name") ? " ai" : ""}`}>
+            <input
+              id="product-name"
+              name="product-name"
+              placeholder="e.g. Wall calendar A3"
+              value={p.name}
+              maxLength={120}
+              autoComplete="off"
+              onChange={(e) => update((x) => ({ ...x, name: e.target.value, ai_fields: without(x.ai_fields, "name") }))}
+            />
+          </div>
+        </div>
+        <div className="field">
+          <span className="label">Kind of product</span>
+          <div className="chips">
+            {[...PRODUCT_TYPES, ...(p.product_type && !PRODUCT_TYPES.includes(p.product_type) ? [p.product_type] : [])].map((t) => (
+              <Chip
+                key={t}
+                on={p.product_type === t}
+                ai={p.ai_fields.includes("product_type")}
+                onClick={() => update((x) => ({ ...x, product_type: t, ai_fields: without(x.ai_fields, "product_type") }))}
+              >
+                {t}
+              </Chip>
+            ))}
+          </div>
+        </div>
+        {draft.meta.source === "ai" && !p.size && draft.meta.sizeOptions?.length ? (
+          <div className="ask">
+            <span className="label">Size · pick one</span>
+            <div className="chips">
+              {draft.meta.sizeOptions.map((s) => (
+                <Chip key={s} suggest onClick={() => update((x) => ({ ...x, size: s }))}>
+                  {s}
+                </Chip>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <SizeChips
+            label="Size"
+            value={p.size}
+            ai={p.ai_fields.includes("size")}
+            onChange={(s) => update((x) => ({ ...x, size: s, ai_fields: without(x.ai_fields, "size") }))}
+          />
+        )}
+      </div>
+
+      {/* ---------- printed parts ---------- */}
+      {printed.map((part) => {
+        const i = idx(part);
+        const opts = paperOptions(part);
+        const paperChips = (
+          <div className="chips">
+            {opts.map((m) => (
+              <Chip
+                key={m.id}
+                on={part.material_id === m.id}
+                ai={part.ai_fields.includes("material_id")}
+                suggest={part.material_id !== m.id && (part.candidates ?? []).some((c) => norm(c) === norm(m.name))}
+                onClick={() => setPart(part.key, { material_id: m.id }, ["material_id"])}
+              >
+                {m.name}
+              </Chip>
+            ))}
+            <Chip add onClick={() => setAdding({ partKey: part.key, category: "paper", kind: "printed" })}>
+              + New paper
+            </Chip>
+          </div>
+        );
+        const sheetsField = (
+          <div className="stack" style={{ gap: 8 }}>
+            <Stepper
+              label="sheets"
+              unit={part.sheets === 1 ? "sheet" : "sheets"}
+              value={part.sheets}
+              min={1}
+              ai={part.ai_fields.includes("sheets")}
+              onChange={(v) => setPart(part.key, { sheets: v }, ["sheets"])}
+            />
+            <div className="chips">
+              {SHEET_CHIPS.map((n) => (
+                <Chip key={n} on={part.sheets === n} ai={part.ai_fields.includes("sheets")} onClick={() => setPart(part.key, { sheets: n }, ["sheets"])}>
+                  {n}
+                </Chip>
+              ))}
+            </div>
+          </div>
+        );
+        const sidesChips = (
+          <div className="chips">
+            {([1, 2] as const).map((s) => (
+              <Chip key={s} on={part.sides === s} ai={part.ai_fields.includes("sides")} onClick={() => setPart(part.key, { sides: s }, ["sides"])}>
+                {s === 1 ? "1 side" : "Both sides"}
+              </Chip>
+            ))}
+          </div>
+        );
+        const colorChips = (
+          <div className="chips">
+            {(["color", "bw"] as ColorMode[]).map((c) => (
+              <Chip
+                key={c}
+                on={part.color_mode === c}
+                ai={part.ai_fields.includes("color_mode")}
+                onClick={() => setPart(part.key, { color_mode: c }, ["color_mode"])}
+              >
+                {COLOR_LABEL[c]}
+              </Chip>
+            ))}
+          </div>
+        );
+        return (
+          <section key={part.key} className="part" aria-label={part.label || "Printed part"} data-testid="printed-part">
+            <div className="part-head">
+              <input
+                className="label"
+                aria-label="Part name"
+                value={part.label}
+                maxLength={80}
+                onChange={(e) => setPart(part.key, { label: e.target.value }, ["label"])}
+                style={{ border: 0, background: "transparent", padding: "8px 0", flex: 1, minWidth: 0 }}
+              />
+              <button type="button" className="link-btn" style={{ color: "var(--bad)" }} onClick={() => removePart(part.key)}>
+                Remove
+              </button>
+            </div>
+            {missingOf(i, "part_material") ? (
+              <div className="ask">
+                <span className="label">Paper · pick one</span>
+                {paperChips}
+              </div>
+            ) : (
+              <div className="field">
+                <span className="label">Paper</span>
+                {paperChips}
+              </div>
+            )}
+            {missingOf(i, "part_sheets") ? (
+              <div className="ask">
+                <span className="label">How many sheets?</span>
+                {sheetsField}
+              </div>
+            ) : (
+              <div className="field">
+                <span className="label">Sheets in one piece</span>
+                {sheetsField}
+              </div>
+            )}
+            <div className="field">
+              <span className="label">Spoiled sheets (paper only)</span>
+              <Stepper label="spoiled sheets" value={part.spoilage} min={0} onChange={(v) => setPart(part.key, { spoilage: v })} />
+            </div>
+            <div className={missingOf(i, "part_sides") ? "ask" : "field"}>
+              <span className="label">{missingOf(i, "part_sides") ? "Printed on · pick one" : "Printed on"}</span>
+              {sidesChips}
+            </div>
+            <div className={missingOf(i, "part_color") ? "ask" : "field"}>
+              <span className="label">{missingOf(i, "part_color") ? "Color · pick one" : "Color"}</span>
+              {colorChips}
+            </div>
+          </section>
+        );
+      })}
+
+      {/* ---------- binding, extras, packaging ---------- */}
+      <section className="part" aria-label="Binding and extras">
+        <div className="part-head">
+          <span className="label">Binding and extras</span>
+        </div>
+        {components
+          .filter((c) => !c.material_id)
+          .map((c) => (
+            <div key={c.key} className="ask">
+              <span className="label">{c.label} · pick one</span>
+              <div className="chips">
+                {uniqueById([
+                  ...(c.candidates ?? []).map((n) => others.find((m) => norm(m.name) === norm(n))),
+                  ...others,
+                ]).map((m) => (
+                  <Chip
+                    key={m.id}
+                    suggest={(c.candidates ?? []).some((n) => norm(n) === norm(m.name))}
+                    onClick={() => setPart(c.key, { material_id: m.id, label: m.name }, ["material_id"])}
+                  >
+                    {m.name}
+                  </Chip>
+                ))}
+                <Chip add onClick={() => setAdding({ partKey: c.key, kind: "component" })}>
+                  + New item
+                </Chip>
+                <Chip onClick={() => removePart(c.key)}>Not needed</Chip>
+              </div>
+            </div>
+          ))}
+        <div className="chips">
+          {components
+            .filter((c) => c.material_id)
+            .map((c) => {
+              const m = others.find((x) => x.id === c.material_id);
+              return (
+                <Chip key={c.key} on ai={c.ai_fields.includes("material_id")} onClick={() => removePart(c.key)} label={`Remove ${m?.name ?? c.label}`}>
+                  {m?.name ?? c.label}
+                </Chip>
+              );
+            })}
+          {others
+            .filter((m) => !components.some((c) => c.material_id === m.id))
+            .map((m) => (
+              <Chip
+                key={m.id}
+                onClick={() => addPart({ ...newPart("component", m.name), material_id: m.id, quantity: 1 })}
+              >
+                {m.name}
+              </Chip>
+            ))}
+          <Chip add onClick={() => setAdding({ kind: "component" })}>
+            + Add
+          </Chip>
+        </div>
+        {components
+          .filter((c) => c.material_id)
+          .map((c) => {
+            const m = others.find((x) => x.id === c.material_id);
+            const i = idx(c);
+            return (
+              <div key={c.key} className={missingOf(i, "part_quantity") ? "ask" : "row"} style={{ justifyContent: "space-between" }}>
+                <span>{m?.name ?? c.label}</span>
+                <Stepper
+                  label={`${m?.name ?? c.label} quantity`}
+                  value={c.quantity}
+                  min={1}
+                  ai={c.ai_fields.includes("quantity")}
+                  onChange={(v) => setPart(c.key, { quantity: v }, ["quantity"])}
+                />
+              </div>
+            );
+          })}
+        {others.length === 0 && components.length === 0 && (
+          <p className="help">No binding or extras in your materials yet. Tap + Add to add one.</p>
+        )}
+      </section>
+
+      <button
+        type="button"
+        className="btn ghost small"
+        onClick={() => addPart({ ...newPart("printed", printed.length === 0 ? "Printed sheet" : "Another printed part"), sides: 1, color_mode: "color" })}
+      >
+        + Add a printed part
+      </button>
+
+      {/* ---------- printer ---------- */}
+      {printed.length > 0 && (
+        <section className={gaps.some((g) => g.type === "printer") ? "ask" : "part"} aria-label="Printer">
+          <span className="label">{gaps.some((g) => g.type === "printer") ? "Printer · pick one" : "Printer"}</span>
+          <div className="chips">
+            {library.printers.map((pr) => (
+              <Chip key={pr.id} on={p.printer_id === pr.id} onClick={() => update((x) => ({ ...x, printer_id: pr.id }))}>
+                {pr.name}
+              </Chip>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* ---------- ink prices not in the library yet ---------- */}
+      {gaps
+        .filter((g): g is Extract<Missing, { type: "ink_rate" }> => g.type === "ink_rate")
+        .map((g) => (
+          <InkGap key={`${g.printerId}|${g.paperSize}|${g.colorMode}`} gap={g} library={library} onSaved={reload} sb={sb} />
+        ))}
+
+      {adding && (
+        <Sheet
+          title={adding.category === "paper" ? "New paper" : "New item"}
+          onClose={() => setAdding(null)}
+        >
+          <MaterialForm
+            fixedCategory={adding.category}
+            initial={adding.category === "paper" && p.size ? { paper_size: p.size } : undefined}
+            submitLabel="Save to materials"
+            onSaved={async (m) => {
+              await reload();
+              if (adding.partKey) setPart(adding.partKey, { material_id: m.id, ...(adding.kind === "component" ? { label: m.name } : {}) }, ["material_id"]);
+              else if (m.category === "paper") addPart({ ...newPart("printed", "Printed sheet"), material_id: m.id, sides: 1, color_mode: "color" });
+              else addPart({ ...newPart("component", m.name), material_id: m.id, quantity: 1 });
+              setAdding(null);
+            }}
+          />
+        </Sheet>
+      )}
+    </div>
+  );
+}
+
+function InkGap({
+  gap,
+  library,
+  onSaved,
+  sb,
+}: {
+  gap: Extract<Missing, { type: "ink_rate" }>;
+  library: Library;
+  onSaved: () => Promise<void>;
+  sb: ReturnType<typeof useApp>["sb"];
+}) {
+  const [cost, setCost] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const printer = library.printers.find((x) => x.id === gap.printerId);
+  return (
+    <div className="ask" data-testid="ink-gap">
+      <span className="label">
+        Ink price needed once · {gap.paperSize} {COLOR_LABEL[gap.colorMode].toLowerCase()} on {printer?.name}
+      </span>
+      <InkCostInput value={cost} onChange={setCost} label="Ink cost per printed side" />
+      <ErrorText>{error}</ErrorText>
+      <button
+        type="button"
+        className="btn small"
+        disabled={cost == null || busy}
+        onClick={async () => {
+          setBusy(true);
+          setError(null);
+          try {
+            await saveInkRate(sb, { printer_id: gap.printerId, paper_size: gap.paperSize, color_mode: gap.colorMode, cost_per_side: cost! });
+            await onSaved();
+          } catch (e) {
+            setError(e instanceof Error ? e.message : "Could not save.");
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        Save ₱{cost != null ? rate(cost) : "–"} per side for next time
+      </button>
+    </div>
+  );
+}
+
+export { CATEGORY_LABEL };

@@ -1,0 +1,138 @@
+"use client";
+import { useParams, useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { useReady } from "@/components/AppProvider";
+import { Breakdown } from "@/components/Breakdown";
+import { ErrorText, Screen, TopBar } from "@/components/ui";
+import type { Delivery } from "@/lib/calc";
+import { deleteProduct, signedPhotoUrls, updateProductFields } from "@/lib/data";
+import { putDraft } from "@/lib/draft";
+import { costProduct, newKey } from "@/lib/recipe";
+import { fromTemplate } from "@/lib/recipe";
+
+export default function ProductPage() {
+  return (
+    <Screen>
+      <ProductView />
+    </Screen>
+  );
+}
+
+function ProductView() {
+  const { id } = useParams<{ id: string }>();
+  const { sb, library, products, reload } = useReady();
+  const router = useRouter();
+  const saved = products.find((p) => p.id === id);
+  const [local, setLocal] = useState(saved);
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => setLocal(saved), [saved]);
+  useEffect(() => {
+    if (saved?.photos.length) void signedPhotoUrls(sb, saved.photos).then(setUrls);
+  }, [sb, saved?.photos]);
+
+  if (!local) {
+    return (
+      <div className="app">
+        <TopBar title="Not found" back="/" />
+        <div className="body">
+          <p>This product is not in your list.</p>
+        </div>
+      </div>
+    );
+  }
+  const product = local;
+  const { cost } = costProduct(product, library);
+
+  function persist(fields: Parameters<typeof updateProductFields>[2]) {
+    setLocal((p) => (p ? { ...p, ...fields } : p));
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(async () => {
+      try {
+        await updateProductFields(sb, product.id, fields);
+        await reload();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Could not save.");
+      }
+    }, 400);
+  }
+
+  return (
+    <div className="app">
+      <TopBar title={product.name} aside="per piece" back="/" />
+      <div className="body">
+        {product.photos.length > 0 && (
+          <div className="photos-strip" aria-label="Photos">
+            {product.photos.map((path) => (urls[path] ? <img key={path} src={urls[path]} alt="" /> : null))}
+          </div>
+        )}
+        {cost ? (
+          <Breakdown
+            product={product}
+            library={library}
+            onOrderChange={(pieces: number | null, delivery: Delivery) => persist({ order_pieces: pieces, delivery })}
+            onUsePrice={(price) => persist({ selling_price: price })}
+          />
+        ) : (
+          <div className="notice warn">
+            <b>Some answers are needed again.</b>
+            <span>A material, printer or ink price this product used was changed or removed. Open the recipe to pick a new one.</span>
+          </div>
+        )}
+        <label className="row" style={{ minHeight: 48 }}>
+          <input
+            type="checkbox"
+            checked={product.is_template}
+            onChange={(e) => persist({ is_template: e.target.checked })}
+            style={{ width: 24, height: 24, accentColor: "var(--cyan)" }}
+          />
+          <span>Template: new photos that match this product load its recipe</span>
+        </label>
+        <ErrorText>{error}</ErrorText>
+        <div className="btn-row">
+          <button
+            className="btn ghost"
+            type="button"
+            onClick={() => {
+              putDraft({ product: structuredClone(product), meta: { source: "edit" }, step: "parts" });
+              router.push(`/edit/${product.id}`);
+            }}
+          >
+            Edit recipe
+          </button>
+          <button
+            className="btn ghost"
+            type="button"
+            onClick={() => {
+              const copy = fromTemplate(product, newKey());
+              copy.name = `${product.name} (copy)`;
+              putDraft({ product: copy, meta: { source: "template", templateMatch: { id: product.id, name: product.name } }, step: "parts" });
+              router.push(`/edit/${copy.id}`);
+            }}
+          >
+            Duplicate
+          </button>
+        </div>
+        <button
+          className="btn quiet"
+          type="button"
+          style={{ color: "var(--bad)" }}
+          onClick={async () => {
+            if (!window.confirm(`Delete ${product.name}? This cannot be undone.`)) return;
+            try {
+              await deleteProduct(sb, product);
+              await reload();
+              router.replace("/");
+            } catch (e) {
+              setError(e instanceof Error ? e.message : "Could not delete.");
+            }
+          }}
+        >
+          Delete product
+        </button>
+      </div>
+    </div>
+  );
+}
