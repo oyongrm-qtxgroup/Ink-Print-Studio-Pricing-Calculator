@@ -63,6 +63,26 @@ test("real three-photo scan: tokens and cost", async ({ page }) => {
     ),
   );
 
+  // Accuracy against what the three test photos actually show: an A3-style wall
+  // calendar with a cover, monthly inside pages, full color, wire-o with a hanger,
+  // and a saved template of exactly this product.
+  const d = body.draft;
+  const printed = d.parts.filter((p) => p.kind === "printed");
+  const components = d.parts.filter((p) => p.kind === "component");
+  const checks: [string, boolean][] = [
+    ["recognised as a calendar", /calendar/i.test(`${d.product_type} ${d.product_name}`)],
+    ["a cover of 1 sheet", printed.some((p) => /cover/i.test(p.label) && p.sheets === 1)],
+    ["inside pages of 12 or 13 sheets", printed.some((p) => !/cover/i.test(p.label) && (p.sheets === 12 || p.sheets === 13))],
+    ["printed parts full color", printed.length > 0 && printed.every((p) => p.color_mode === "color")],
+    ["printed parts on 1 side", printed.length > 0 && printed.every((p) => p.sides === 1)],
+    ["wire-o binding from the library", components.some((p) => p.candidate_items.includes("Wire-o and hanger"))],
+    ["cover paper suggested", printed.some((p) => /cover/i.test(p.label) && p.candidate_items.includes("Cover paper 250gsm A3"))],
+    ["matched the saved template", d.template_match?.name === "Wall calendar A3"],
+    ["no ink, labor or printer listed as a part", !d.parts.some((p) => /ink|labou?r|printer|time/i.test(p.label))],
+  ];
+  console.log(`ACCURACY ${checks.filter(([, ok]) => ok).length}/${checks.length}`);
+  for (const [name, ok] of checks) console.log(`  ${ok ? "PASS" : "MISS"}  ${name}`);
+
   // The reply names only library items, and the review screen opens.
   const library = new Set(["Cover paper 250gsm A3", "Gloss paper 200gsm A3", "Wire-o and hanger", "Backing board", "Sleeve"]);
   for (const part of body.draft.parts) for (const name of part.candidate_items) expect(library.has(name)).toBe(true);
