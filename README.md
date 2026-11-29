@@ -57,7 +57,7 @@ add up the rounded lines. See `lib/calc.ts` and `lib/calc.test.ts`.
 | `NEXT_PUBLIC_SUPABASE_URL` | Vercel, `.env.local` | Public |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Vercel, `.env.local` | Public; RLS protects the data |
 | `ANTHROPIC_API_KEY` | Vercel only (Sensitive) | Server only. Without it, the photo step falls back to manual entry |
-| `ANTHROPIC_MODEL` | Vercel | Defaults to `claude-opus-5-5` |
+| `ANTHROPIC_MODEL` | Vercel | `claude-sonnet-5-5` (chosen from measured scans, see `docs/scan-measurements.md`) |
 | `ANTHROPIC_WORKSPACE_ID` | Vercel, optional | Only for a key that is not scoped to a workspace |
 | `ANTHROPIC_EFFORT` | Vercel, optional | `low`, `medium` (default) or `high` |
 
