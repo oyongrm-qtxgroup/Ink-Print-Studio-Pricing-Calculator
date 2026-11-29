@@ -153,10 +153,13 @@ export function AmountInput({
   integer,
   autoFocus,
   name,
+  ariaLabel,
 }: {
   value: number | null;
   onChange: (v: number | null) => void;
   label?: string;
+  /** Accessible name when there is no visible label. */
+  ariaLabel?: string;
   prefix?: string;
   suffix?: string;
   placeholder?: string;
@@ -184,6 +187,7 @@ export function AmountInput({
         <input
           id={id}
           name={name}
+          aria-label={label ? undefined : ariaLabel}
           className="mono"
           inputMode={integer ? "numeric" : "decimal"}
           enterKeyHint="done"

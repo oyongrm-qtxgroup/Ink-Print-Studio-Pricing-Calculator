@@ -190,7 +190,7 @@ export function InkCostInput({
         </button>
       </div>
       {mode === "direct" ? (
-        <AmountInput prefix="₱" value={value} onChange={onChange} suffix="per side" decimals={4} placeholder="0.00" name="ink-cost" />
+        <AmountInput prefix="₱" value={value} onChange={onChange} suffix="per side" decimals={4} placeholder="0.00" name="ink-cost" ariaLabel="Ink cost per side" />
       ) : (
         <>
           <AmountInput
@@ -396,7 +396,7 @@ export function PrinterForm({
             />
           </>
         ) : (
-          <AmountInput prefix="₱" value={wearDirect} onChange={setWearDirect} suffix="per side" decimals={4} name="wear-direct" />
+          <AmountInput prefix="₱" value={wearDirect} onChange={setWearDirect} suffix="per side" decimals={4} name="wear-direct" ariaLabel="Wear per side" />
         )}
         {wear != null && <p className="derived">₱{rate(wear)} wear per side</p>}
       </div>
