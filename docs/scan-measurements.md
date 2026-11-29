@@ -13,3 +13,4 @@ suggested, template matched, no ink/labor/printer listed as a part.
 | Model | Input tokens | Output tokens | Cost (USD) | Time | Accuracy |
 | --- | ---: | ---: | ---: | ---: | :---: |
 | claude-opus-5-5 | 7,200 | 611 | 0.0410 | 11.0 s | 9/9 |
+| claude-sonnet-5-5 | 7,200 | 412 | 0.0185 | 6.0 s | 9/9 |
