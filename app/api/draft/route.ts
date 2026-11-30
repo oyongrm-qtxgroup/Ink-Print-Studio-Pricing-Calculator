@@ -52,7 +52,7 @@ export async function POST(req: Request) {
     sb.from("products").select("id,name,product_type,size").eq("is_template", true),
   ]);
   if (mats.error || tpls.error) return reply({ ok: false, reason: "failed", message: "Could not read your materials." }, 500);
-  const lib: Library = { settings: null, materials: mats.data as Material[], printers: [], inkRates: [] };
+  const lib: Library = { settings: null, materials: mats.data as Material[], machines: [], inks: [], inkRates: [] };
   const names = libraryNames(lib, (tpls.data ?? []) as unknown as Product[]);
 
   // Photos from the private bucket.

@@ -1,7 +1,7 @@
 // Reads and writes against Supabase. Row level security limits every query
 // to the signed-in user's own rows, so no user_id filters are needed here.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { AiField, InkRate, Library, Material, Part, Printer, Product, Settings } from "./types";
+import type { AiField, Ink, InkRate, Library, Machine, Material, Part, Product, Settings } from "./types";
 
 export const PHOTO_BUCKET = "product-photos";
 
@@ -13,10 +13,12 @@ function check<T>(res: { data: T; error: { message: string } | null }): T {
 }
 
 export async function loadLibrary(sb: SupabaseClient): Promise<Library> {
-  const [settings, materials, printers, inkRates] = await Promise.all([
+  const [settings, materials, machines, inks, inkRates] = await Promise.all([
     sb.from("settings").select("*").maybeSingle(),
     sb.from("materials").select("id,name,category,pack_price,pack_size,paper_size").order("name"),
-    sb.from("printers").select("id,name,wear_mode,wear_per_side,printer_price,lifetime_pages").order("name"),
+    // The printers table holds every machine, of every kind.
+    sb.from("printers").select("id,name,kind,wear_mode,wear_per_side,printer_price,lifetime_pages,years,watts,ink_mode").order("name"),
+    sb.from("inks").select("id,printer_id,position,name,bottle_price,bottle_ml").order("position"),
     sb.from("ink_rates").select("id,printer_id,paper_size,color_mode,cost_per_side").order("paper_size"),
   ]);
   const s = check(settings) as Settings | null;
@@ -29,15 +31,22 @@ export async function loadLibrary(sb: SupabaseClient): Promise<Library> {
           hours_per_month: n(s.hours_per_month),
           target_margin: n(s.target_margin) ?? 0.3,
           delivery_fuel: n(s.delivery_fuel),
+          electricity_rate: n(s.electricity_rate),
+          ink_ml_full: n(s.ink_ml_full) ?? 0.8,
         }
       : null,
     materials: (check(materials) as Material[]).map((m) => ({ ...m, pack_price: Number(m.pack_price), pack_size: Number(m.pack_size) })),
-    printers: (check(printers) as Printer[]).map((p) => ({
+    machines: (check(machines) as Machine[]).map((p) => ({
       ...p,
+      kind: p.kind ?? "printer",
+      ink_mode: p.ink_mode ?? "per_side",
       wear_per_side: n(p.wear_per_side),
       printer_price: n(p.printer_price),
       lifetime_pages: n(p.lifetime_pages),
+      years: n(p.years),
+      watts: n(p.watts),
     })),
+    inks: (check(inks) as Ink[]).map((i) => ({ ...i, bottle_price: Number(i.bottle_price), bottle_ml: Number(i.bottle_ml) })),
     inkRates: (check(inkRates) as InkRate[]).map((r) => ({ ...r, cost_per_side: Number(r.cost_per_side) })),
   };
 }
@@ -53,6 +62,9 @@ interface PartRow {
   sides: number | null;
   color_mode: Part["color_mode"];
   quantity: number | null;
+  coverage: Part["coverage"];
+  machine_id: string | null;
+  minutes: number | null;
   ai_fields: AiField[] | null;
 }
 
@@ -80,6 +92,9 @@ function toProduct(r: ProductRow): Product {
         sides: p.sides === 1 || p.sides === 2 ? p.sides : null,
         color_mode: p.color_mode,
         quantity: n(p.quantity),
+        coverage: p.coverage ?? null,
+        machine_id: p.machine_id ?? null,
+        minutes: n(p.minutes),
         ai_fields: p.ai_fields ?? [],
       })),
     photos: [...(product_photos ?? [])].sort((a, b) => a.position - b.position).map((p) => p.path),
@@ -110,13 +125,16 @@ export async function saveProduct(sb: SupabaseClient, p: Product): Promise<void>
     photos: p.photos,
     parts: p.parts.map((x) => ({
       kind: x.kind,
-      label: x.label.trim() || (x.kind === "printed" ? "Printed part" : "Item"),
-      material_id: x.material_id,
+      label: x.label.trim() || (x.kind === "printed" ? "Printed part" : x.kind === "machine" ? "Machine" : "Item"),
+      material_id: x.kind === "machine" ? null : x.material_id,
       sheets: x.kind === "printed" ? x.sheets : null,
       spoilage: x.kind === "printed" ? x.spoilage : 0,
       sides: x.kind === "printed" ? x.sides : null,
       color_mode: x.kind === "printed" ? x.color_mode : null,
       quantity: x.kind === "component" ? x.quantity : null,
+      coverage: x.kind === "printed" ? x.coverage : null,
+      machine_id: x.kind === "machine" ? x.machine_id : null,
+      minutes: x.kind === "machine" ? x.minutes : null,
       ai_fields: x.ai_fields,
     })),
   };
@@ -162,23 +180,47 @@ export async function deleteMaterial(sb: SupabaseClient, id: string): Promise<vo
   check(await sb.from("materials").delete().eq("id", id));
 }
 
-export async function savePrinter(sb: SupabaseClient, p: Omit<Printer, "id"> & { id?: string }): Promise<Printer> {
+export type MachineInput = Omit<Machine, "id"> & { id?: string };
+
+export async function saveMachine(sb: SupabaseClient, m: MachineInput): Promise<Machine> {
+  const isPrinter = m.kind === "printer";
+  // Only printers can have wear per printed side.
+  const wearMode = isPrinter ? m.wear_mode : "years";
   const row = {
-    name: p.name.trim(),
-    wear_mode: p.wear_mode,
-    wear_per_side: p.wear_mode === "direct" ? p.wear_per_side : null,
-    printer_price: p.wear_mode === "lifetime" ? p.printer_price : null,
-    lifetime_pages: p.wear_mode === "lifetime" ? p.lifetime_pages : null,
+    name: m.name.trim(),
+    kind: m.kind,
+    wear_mode: wearMode,
+    wear_per_side: wearMode === "direct" ? m.wear_per_side : null,
+    printer_price: wearMode === "lifetime" || wearMode === "years" ? m.printer_price : null,
+    lifetime_pages: wearMode === "lifetime" ? m.lifetime_pages : null,
+    years: wearMode === "years" ? m.years : null,
+    watts: m.watts,
+    ink_mode: isPrinter ? m.ink_mode : "per_side",
   };
-  const res = p.id
-    ? await sb.from("printers").update(row).eq("id", p.id).select().single()
+  const res = m.id
+    ? await sb.from("printers").update(row).eq("id", m.id).select().single()
     : await sb.from("printers").insert(row).select().single();
-  if (res.error?.code === "23505") throw new Error("You already have a printer with that name.");
-  return check(res) as Printer;
+  if (res.error?.code === "23505") throw new Error("You already have a machine with that name.");
+  return check(res) as Machine;
 }
 
-export async function deletePrinter(sb: SupabaseClient, id: string): Promise<void> {
+/** Only the power, e.g. when a product asks for it. */
+export async function saveMachineWatts(sb: SupabaseClient, id: string, watts: number): Promise<void> {
+  check(await sb.from("printers").update({ watts }).eq("id", id));
+}
+
+export async function deleteMachine(sb: SupabaseClient, id: string): Promise<void> {
   check(await sb.from("printers").delete().eq("id", id));
+}
+
+/** Replace a printer's inks with this list, in this order, in one transaction. */
+export async function saveInks(sb: SupabaseClient, printerId: string, inks: Pick<Ink, "name" | "bottle_price" | "bottle_ml">[]): Promise<void> {
+  check(
+    await sb.rpc("save_inks", {
+      printer: printerId,
+      inks: inks.map((i) => ({ name: i.name.trim(), bottle_price: i.bottle_price, bottle_ml: i.bottle_ml })),
+    }),
+  );
 }
 
 export async function saveInkRate(sb: SupabaseClient, r: Omit<InkRate, "id">): Promise<void> {

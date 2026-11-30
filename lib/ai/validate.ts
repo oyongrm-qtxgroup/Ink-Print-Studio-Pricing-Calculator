@@ -2,7 +2,7 @@
 // product. Anything the model names that is not in the library is dropped,
 // and numbers outside sensible ranges become questions for her instead.
 import type { Draft } from "../draft";
-import { fromTemplate, newKey, norm } from "../recipe";
+import { fromTemplate, newKey, norm, onlyPrinter } from "../recipe";
 import type { AiField, Library, Part, Product } from "../types";
 import type { LibraryNames, ModelDraft } from "./schema";
 
@@ -45,6 +45,7 @@ export function sanitizeModelDraft(raw: ModelDraft, names: LibraryNames): { draf
     const sheets = kind === "printed" && Number.isInteger(p.sheets) && p.sheets! >= 1 && p.sheets! <= 500 ? p.sheets : null;
     const sides = kind === "printed" && (p.sides === 1 || p.sides === 2) ? p.sides : null;
     const color = kind === "printed" && (p.color_mode === "color" || p.color_mode === "bw") ? p.color_mode : null;
+    const coverage = kind === "printed" && (p.coverage === "light" || p.coverage === "half" || p.coverage === "full") ? p.coverage : null;
     const qty = kind === "component" && typeof p.quantity === "number" && p.quantity > 0 && p.quantity <= 1000 ? p.quantity : null;
     return {
       label: clean(p.label, 80) || (kind === "printed" ? "Printed part" : "Item"),
@@ -52,6 +53,7 @@ export function sanitizeModelDraft(raw: ModelDraft, names: LibraryNames): { draf
       sheets,
       sides,
       color_mode: color,
+      coverage,
       quantity: qty,
       candidate_items: candidates.slice(0, 3),
       confidence: p.confidence,
@@ -110,6 +112,7 @@ export function buildDraft(
       if (mp.sheets != null) fields.push("sheets");
       if (mp.sides != null) fields.push("sides");
       if (mp.color_mode != null) fields.push("color_mode");
+      if (mp.coverage != null) fields.push("coverage");
       return {
         key: newKey(),
         kind: "printed",
@@ -120,6 +123,9 @@ export function buildDraft(
         sides: mp.sides === 1 || mp.sides === 2 ? mp.sides : null,
         color_mode: mp.color_mode,
         quantity: null,
+        coverage: mp.coverage ?? null,
+        machine_id: null,
+        minutes: null,
         ai_fields: fields,
         candidates,
       };
@@ -135,6 +141,9 @@ export function buildDraft(
       sides: null,
       color_mode: null,
       quantity: mp.quantity ?? 1,
+      coverage: null,
+      machine_id: null,
+      minutes: null,
       ai_fields: fields,
       candidates,
     };
@@ -145,7 +154,7 @@ export function buildDraft(
     name: d.product_name,
     product_type: d.product_type || null,
     size,
-    printer_id: lib.printers.length === 1 && parts.some((p) => p.kind === "printed") ? lib.printers[0].id : null,
+    printer_id: onlyPrinter(lib) && parts.some((p) => p.kind === "printed") ? onlyPrinter(lib)! : null,
     minutes_per_piece: null,
     selling_price: null,
     is_template: false,
@@ -184,7 +193,7 @@ export function manualDraftWithPhotos(lib: Library, productId: string, photos: s
       name: "",
       product_type: null,
       size: null,
-      printer_id: lib.printers.length === 1 ? lib.printers[0].id : null,
+      printer_id: onlyPrinter(lib),
       minutes_per_piece: null,
       selling_price: null,
       is_template: false,

@@ -17,6 +17,8 @@ export interface PrintedPartCost {
   sides: 1 | 2;
   paperUnitPrice: number;
   inkCostPerSide: number;
+  /** How the ink price was worked out, e.g. "half pictures, A3". */
+  inkNote?: string;
 }
 
 export interface ComponentPartCost {
@@ -28,13 +30,27 @@ export interface ComponentPartCost {
 
 export type PartCost = PrintedPartCost | ComponentPartCost;
 
+/** Time on a machine for one piece, for its electricity. */
+export interface MachineUse {
+  label: string;
+  minutes: number;
+  watts: number;
+}
+
 export interface CostInput {
   parts: PartCost[];
   minutesPerPiece: number;
   hourValue: number;
+  /** Wear per printed side, for a printer whose wear is set per side. */
   wearPerSide: number;
   monthlyOverhead: number;
   hoursPerMonth: number;
+  /** Wear a month of every machine spread over its years of use, added up. */
+  machineWearPerMonth?: number;
+  /** Machines this product runs on, for electricity. */
+  machines?: MachineUse[];
+  /** Pesos per kWh. */
+  electricityRate?: number;
 }
 
 export interface Line {
@@ -56,11 +72,18 @@ export interface CostBreakdown {
   materials: number;
   printedSides: number;
   time: Line;
+  /** Wear per printed side (printers whose wear is set per side). */
   wear: Line;
+  /** Machines worn down over the years, shared across working minutes. */
+  machineWear: Line;
+  /** One line per machine the product runs on. */
+  electricity: Line[];
+  electricityTotal: number;
   shop: Line;
   overhead: number;
   totalCost: number;
   shopPerMinute: number;
+  machineWearPerMinute: number;
 }
 
 export interface PriceResult {
@@ -107,6 +130,23 @@ export function shopOverheadPerMinute(monthlyOverhead: number, hoursPerMonth: nu
   return monthlyOverhead / (hoursPerMonth * 60);
 }
 
+/** A machine's price spread evenly over the months she expects to use it. */
+export function wearPerMonth(price: number, years: number): number {
+  if (!(years > 0)) return 0;
+  return price / (years * 12);
+}
+
+/** Electricity for running a machine: kW × hours × rate per kWh. */
+export function electricityCost(watts: number, minutes: number, ratePerKwh: number): number {
+  return (watts / 1000) * (minutes / 60) * ratePerKwh;
+}
+
+/** Rate per kWh from a bill: amount ÷ kWh used. */
+export function ratePerKwh(billAmount: number, kwh: number): number {
+  if (!(kwh > 0)) return 0;
+  return billAmount / kwh;
+}
+
 /** Plain number with two decimals and thousands separators, e.g. 2,850.00 */
 export function money(n: number): string {
   const r = round2(n);
@@ -148,6 +188,7 @@ export function costBreakdown(input: CostInput): CostBreakdown {
       const sides = part.sheets * part.sides;
       printedSides += sides;
       const spoiledNote = part.spoilage > 0 ? ` (${qty(part.sheets)} + ${qty(part.spoilage)} spoiled)` : "";
+      const inkNote = part.inkNote ? ` (${part.inkNote})` : "";
       const lines: Line[] = [
         {
           label: "Paper",
@@ -156,7 +197,7 @@ export function costBreakdown(input: CostInput): CostBreakdown {
         },
         {
           label: "Ink",
-          detail: `${qty(sides)} ${plural(sides, "side", "sides")} × ${rate(part.inkCostPerSide)}`,
+          detail: `${qty(sides)} ${plural(sides, "side", "sides")} × ${rate(part.inkCostPerSide)}${inkNote}`,
           amount: round2(sides * part.inkCostPerSide),
         },
       ];
@@ -183,15 +224,42 @@ export function costBreakdown(input: CostInput): CostBreakdown {
     detail: `${qty(printedSides)} ${plural(printedSides, "side", "sides")} × ${rate(input.wearPerSide)}`,
     amount: round2(printedSides * input.wearPerSide),
   };
+  const machineWearPerMinute = shopOverheadPerMinute(input.machineWearPerMonth ?? 0, input.hoursPerMonth);
+  const machineWear: Line = {
+    label: "Machine wear",
+    detail: `${qty(input.minutesPerPiece)} min × ${rate(machineWearPerMinute)}`,
+    amount: round2(input.minutesPerPiece * machineWearPerMinute),
+  };
+  const kwhRate = input.electricityRate ?? 0;
+  const electricity: Line[] = (input.machines ?? []).map((m) => ({
+    label: m.label,
+    detail: `${qty(m.minutes)} min at ${qty(m.watts)} W`,
+    amount: round2(electricityCost(m.watts, m.minutes, kwhRate)),
+  }));
+  const electricityTotal = sumMoney(electricity.map((l) => l.amount));
   const shop: Line = {
     label: "Shop overhead",
     detail: `${qty(input.minutesPerPiece)} min × ${rate(shopPerMinute)}`,
     amount: round2(input.minutesPerPiece * shopPerMinute),
   };
-  const overhead = sumMoney([wear.amount, shop.amount]);
+  const overhead = sumMoney([wear.amount, machineWear.amount, electricityTotal, shop.amount]);
   const totalCost = sumMoney([materials, time.amount, overhead]);
 
-  return { parts, materials, printedSides, time, wear, shop, overhead, totalCost, shopPerMinute };
+  return {
+    parts,
+    materials,
+    printedSides,
+    time,
+    wear,
+    machineWear,
+    electricity,
+    electricityTotal,
+    shop,
+    overhead,
+    totalCost,
+    shopPerMinute,
+    machineWearPerMinute,
+  };
 }
 
 export function priceResult(cost: Pick<CostBreakdown, "totalCost" | "time">, sellingPrice: number): PriceResult {

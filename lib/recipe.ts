@@ -6,14 +6,17 @@ import {
   priceResult,
   shopOverheadPerMinute,
   unitPrice,
+  wearPerMonth,
   wearPerSide,
   type ColorMode,
   type CostBreakdown,
   type CostInput,
+  type MachineUse,
   type PartCost,
   type PriceResult,
 } from "./calc";
-import type { InkRate, Library, Material, Part, Printer, Product } from "./types";
+import { COVERAGE_LABEL, DEFAULT_ML_FULL_A4, inkCostPerSide, inkPricePerMl, sheetAreaInA4 } from "./ink";
+import { printersOf, type Ink, type InkRate, type Library, type Machine, type Material, type Part, type Product } from "./types";
 
 export type Missing =
   | { type: "hour_value" }
@@ -23,8 +26,15 @@ export type Missing =
   | { type: "part_sides"; part: number }
   | { type: "part_color"; part: number }
   | { type: "part_quantity"; part: number }
+  | { type: "part_coverage"; part: number }
+  | { type: "part_machine"; part: number }
+  | { type: "part_minutes"; part: number }
   | { type: "printer" }
   | { type: "ink_rate"; printerId: string; paperSize: string; colorMode: ColorMode; parts: number[] }
+  | { type: "printer_inks"; printerId: string }
+  | { type: "paper_area"; materialId: string; paperSize: string; parts: number[] }
+  | { type: "machine_watts"; machineId: string; parts: number[] }
+  | { type: "electricity_rate" }
   | { type: "minutes" }
   | { type: "price" }
   | { type: "no_parts" };
@@ -35,7 +45,9 @@ export function materialUnitPrice(m: Pick<Material, "pack_price" | "pack_size">)
   return unitPrice(Number(m.pack_price), Number(m.pack_size));
 }
 
-export function printerWear(p: Printer): number {
+/** Wear per printed side, for a printer whose wear is set per side; 0 otherwise. */
+export function printerWear(p: Machine): number {
+  if (p.wear_mode === "years") return 0;
   if (p.wear_mode === "lifetime") {
     return wearPerSide({
       mode: "lifetime",
@@ -44,6 +56,33 @@ export function printerWear(p: Printer): number {
     });
   }
   return wearPerSide({ mode: "direct", wearPerSide: Number(p.wear_per_side ?? 0) });
+}
+
+/** Wear a month, for a machine whose price is spread over its years of use; 0 otherwise. */
+export function machineMonthlyWear(m: Machine): number {
+  if (m.wear_mode !== "years") return 0;
+  return wearPerMonth(Number(m.printer_price ?? 0), Number(m.years ?? 0));
+}
+
+/** All machines' wear a month, added up. Shared across working minutes like shop overhead. */
+export function machinesWearPerMonth(lib: Pick<Library, "machines">): number {
+  return lib.machines.reduce((acc, m) => acc + machineMonthlyWear(m), 0);
+}
+
+/** The printer's id when she has exactly one, so it can be picked for her. */
+export function onlyPrinter(lib: Pick<Library, "machines">): string | null {
+  const printers = printersOf(lib);
+  return printers.length === 1 ? printers[0].id : null;
+}
+
+export function inksOf(lib: Pick<Library, "inks">, printerId: string): Ink[] {
+  return lib.inks.filter((i) => i.printer_id === printerId).sort((a, b) => a.position - b.position);
+}
+
+/** ml of ink a full-page A4 photo takes, from settings. */
+export function mlFullA4(lib: Library): number {
+  const v = Number(lib.settings?.ink_ml_full);
+  return v > 0 ? v : DEFAULT_ML_FULL_A4;
 }
 
 export function findInkRate(
@@ -73,15 +112,43 @@ function resolve(product: Product, lib: Library): { input: CostInput | null; mis
   if (s?.monthly_overhead == null || !(Number(s?.hours_per_month) > 0)) missing.push({ type: "overhead" });
 
   const byId = new Map(lib.materials.map((m) => [m.id, m]));
-  const printer = product.printer_id ? lib.printers.find((p) => p.id === product.printer_id) : undefined;
+  const machineById = new Map(lib.machines.map((m) => [m.id, m]));
+  const printer = product.printer_id ? lib.machines.find((p) => p.id === product.printer_id && p.kind === "printer") : undefined;
   const hasPrinted = product.parts.some(partIsPrinted);
   if (product.parts.length === 0) missing.push({ type: "no_parts" });
   if (hasPrinted && !printer) missing.push({ type: "printer" });
 
   const inkGaps = new Map<string, Extract<Missing, { type: "ink_rate" }>>();
+  const areaGaps = new Map<string, Extract<Missing, { type: "paper_area" }>>();
+  const wattGaps = new Map<string, Extract<Missing, { type: "machine_watts" }>>();
+  let noInks = false;
+  let needsRate = false;
   const parts: PartCost[] = [];
+  const machines: MachineUse[] = [];
+
+  const printerInks = printer?.ink_mode === "bottles" ? inksOf(lib, printer.id) : [];
+  if (hasPrinted && printer?.ink_mode === "bottles" && printerInks.length === 0) noInks = true;
 
   product.parts.forEach((part, i) => {
+    if (part.kind === "machine") {
+      const machine = part.machine_id ? machineById.get(part.machine_id) : undefined;
+      if (!machine) missing.push({ type: "part_machine", part: i });
+      if (part.minutes == null) missing.push({ type: "part_minutes", part: i });
+      if (machine) {
+        if (machine.watts == null) {
+          const gap = wattGaps.get(machine.id) ?? { type: "machine_watts" as const, machineId: machine.id, parts: [] };
+          gap.parts.push(i);
+          wattGaps.set(machine.id, gap);
+        } else if (Number(machine.watts) > 0 && s?.electricity_rate == null) {
+          needsRate = true;
+        }
+        if (machine.watts != null && part.minutes != null) {
+          machines.push({ label: machine.name, minutes: Number(part.minutes), watts: Number(machine.watts) });
+        }
+      }
+      return;
+    }
+
     const material = part.material_id ? byId.get(part.material_id) : undefined;
     if (!material) missing.push({ type: "part_material", part: i });
 
@@ -90,7 +157,21 @@ function resolve(product: Product, lib: Library): { input: CostInput | null; mis
       if (part.sides == null) missing.push({ type: "part_sides", part: i });
       if (part.color_mode == null) missing.push({ type: "part_color", part: i });
       let inkCost: number | undefined;
-      if (printer && material?.paper_size && part.color_mode) {
+      let inkNote: string | undefined;
+      if (printer?.ink_mode === "bottles") {
+        if (part.coverage == null) missing.push({ type: "part_coverage", part: i });
+        const area = material?.paper_size ? sheetAreaInA4(material.paper_size) : null;
+        if (material?.paper_size && area === null) {
+          const gap = areaGaps.get(material.id) ?? { type: "paper_area" as const, materialId: material.id, paperSize: material.paper_size, parts: [] };
+          gap.parts.push(i);
+          areaGaps.set(material.id, gap);
+        }
+        const ppm = part.color_mode ? inkPricePerMl(printerInks, part.color_mode) : null;
+        if (area !== null && ppm !== null && part.coverage) {
+          inkCost = inkCostPerSide({ mlFullA4: mlFullA4(lib), coverage: part.coverage, areaInA4: area, pricePerMl: ppm });
+          inkNote = `${COVERAGE_LABEL[part.coverage].toLowerCase()}, ${material!.paper_size}`;
+        }
+      } else if (printer && material?.paper_size && part.color_mode) {
         const r = findInkRate(lib.inkRates, printer.id, material.paper_size, part.color_mode);
         if (r) inkCost = Number(r.cost_per_side);
         else {
@@ -115,6 +196,7 @@ function resolve(product: Product, lib: Library): { input: CostInput | null; mis
           sides: part.sides,
           paperUnitPrice: materialUnitPrice(material),
           inkCostPerSide: inkCost,
+          ...(inkNote ? { inkNote } : {}),
         });
       }
     } else {
@@ -126,6 +208,10 @@ function resolve(product: Product, lib: Library): { input: CostInput | null; mis
   });
 
   missing.push(...inkGaps.values());
+  if (noInks && printer) missing.push({ type: "printer_inks", printerId: printer.id });
+  missing.push(...areaGaps.values());
+  missing.push(...wattGaps.values());
+  if (needsRate) missing.push({ type: "electricity_rate" });
   if (product.minutes_per_piece == null) missing.push({ type: "minutes" });
   if (product.selling_price == null || !(Number(product.selling_price) > 0)) missing.push({ type: "price" });
 
@@ -137,9 +223,12 @@ function resolve(product: Product, lib: Library): { input: CostInput | null; mis
       parts,
       minutesPerPiece: Number(product.minutes_per_piece),
       hourValue: Number(s!.hour_value),
-      wearPerSide: printer ? printerWear(printer) : 0,
+      wearPerSide: printer && hasPrinted ? printerWear(printer) : 0,
       monthlyOverhead: Number(s!.monthly_overhead),
       hoursPerMonth: Number(s!.hours_per_month),
+      machineWearPerMonth: machinesWearPerMonth(lib),
+      machines,
+      electricityRate: Number(s!.electricity_rate ?? 0),
     },
     missing,
   };
@@ -201,8 +290,16 @@ export function newPart(kind: Part["kind"], label: string): Part {
     sides: kind === "printed" ? null : null,
     color_mode: null,
     quantity: kind === "component" ? 1 : null,
+    coverage: null,
+    machine_id: null,
+    minutes: null,
     ai_fields: [],
   };
+}
+
+/** A machine the product runs on, with its minutes still to be answered. */
+export function newMachinePart(machine: Pick<Machine, "id" | "name">): Part {
+  return { ...newPart("machine", machine.name), machine_id: machine.id };
 }
 
 /** Copy a template's recipe into a new product. */

@@ -19,7 +19,7 @@ You will see up to six photos of ONE finished product. They may show the whole p
 Rules:
 - Never state a price, cost, peso amount or time. You only describe the product.
 - candidate_items must be exact names copied from the library list in the message. Best first, at most 3. If nothing in the library fits a part, return an empty list for it; do not invent names.
-- A printed part is anything printed on paper or card: cover, inside pages, a sticker sheet, a card, an insert, a printed envelope. Give sheets per finished piece, printed sides per sheet (1 or 2), and color_mode ("color" or "bw").
+- A printed part is anything printed on paper or card: cover, inside pages, a sticker sheet, a card, an insert, a printed envelope. Give sheets per finished piece, printed sides per sheet (1 or 2), color_mode ("color" or "bw"), and coverage: "light" for mostly text or line art, "half" when about half the sheet is pictures or color, "full" for a photo or solid color edge to edge. Judge coverage from a typical sheet of that part.
 - Not every page is photographed. For calendars, planners and booklets assume the usual count (for example 12 monthly pages) and use confidence "medium" for such a guess.
 - Paper weight and finish cannot be seen. If several library papers could fit a part, list them and use "medium" or "low". Use "high" only when one library item clearly fits.
 - A component part is anything bought ready-made and used per piece: binding (wire-o, staples, rings, spiral), hanger, backing board, ribbon, sleeve, bag, plain envelope. Give quantity per finished piece.

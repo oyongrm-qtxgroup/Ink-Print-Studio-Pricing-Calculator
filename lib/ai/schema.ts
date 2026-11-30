@@ -10,6 +10,12 @@ export const ModelPart = z.object({
   sheets: z.number().int().nullable().describe("Printed parts: sheets in one finished piece. Null for components."),
   sides: z.number().int().nullable().describe("Printed parts: 1 or 2 printed sides per sheet. Null for components."),
   color_mode: z.enum(["color", "bw"]).nullable().describe("Printed parts: full color or black and white."),
+  coverage: z
+    .enum(["light", "half", "full"])
+    .nullable()
+    .describe(
+      'Printed parts: how much of a typical sheet is covered in ink. "light" = mostly text or line art, "half" = about half pictures or color, "full" = photo or solid color edge to edge. Null for components.',
+    ),
   quantity: z.number().nullable().describe("Components: how many go into one finished piece. Null for printed parts."),
   candidate_items: z
     .array(z.string())

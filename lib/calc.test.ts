@@ -8,9 +8,12 @@ import {
   percent,
   peso,
   priceResult,
+  electricityCost,
+  ratePerKwh,
   round2,
   shopOverheadPerMinute,
   unitPrice,
+  wearPerMonth,
   wearPerSide,
   type CostInput,
 } from "./calc";
@@ -167,5 +170,55 @@ describe("formatting", () => {
     expect(r.profit).toBe(-7.5);
     expect(percent(r.margin)).toBe("−3.8%");
     expect(priceResult(cost, 0).margin).toBeNull();
+  });
+});
+
+describe("machines: wear over the years and electricity", () => {
+  it("spreads a machine's price over the months it will be used", () => {
+    expect(wearPerMonth(10000, 3)).toBeCloseTo(277.7778, 4);
+    expect(wearPerMonth(3600, 0)).toBe(0);
+  });
+
+  it("electricity is kW × hours × rate", () => {
+    // 400 W laminator for 2 minutes at ₱12.50 a kWh
+    expect(electricityCost(400, 2, 12.5)).toBeCloseTo(0.16667, 5);
+    // the rate from a bill: ₱3,250 for 260 kWh
+    expect(ratePerKwh(3250, 260)).toBe(12.5);
+    expect(ratePerKwh(3250, 0)).toBe(0);
+  });
+
+  it("adds machine wear and electricity to overhead, line by line", () => {
+    const cost = costBreakdown({
+      ...a3Calendar,
+      wearPerSide: 0,
+      machineWearPerMonth: wearPerMonth(16000, 4) + wearPerMonth(3600, 3), // 333.33 + 100
+      machines: [{ label: "A3 laminator", minutes: 2, watts: 400 }],
+      electricityRate: 12.5,
+    });
+    // ₱433.33 a month ÷ (160 h × 60) = ₱0.0451 a minute × 12 min = 0.54
+    expect(cost.machineWear.amount).toBe(0.54);
+    expect(cost.machineWear.detail).toBe("12 min × 0.0451");
+    expect(cost.electricity).toEqual([{ label: "A3 laminator", detail: "2 min at 400 W", amount: 0.17 }]);
+    expect(cost.electricityTotal).toBe(0.17);
+    expect(cost.wear.amount).toBe(0);
+    expect(cost.overhead).toBe(6.71); // 0.54 + 0.17 + 6.00 shop
+    expect(cost.totalCost).toBe(197.81); // 173.10 + 18.00 + 6.71
+  });
+
+  it("leaves the old calendar exactly as it was when no machines are given", () => {
+    const cost = costBreakdown(a3Calendar);
+    expect(cost.machineWear.amount).toBe(0);
+    expect(cost.electricity).toEqual([]);
+    expect(cost.overhead).toBe(16.4);
+    expect(cost.totalCost).toBe(207.5);
+  });
+
+  it("notes how a printed part's ink was worked out", () => {
+    const cost = costBreakdown({
+      ...a3Calendar,
+      parts: [{ kind: "printed", label: "Cover", sheets: 1, spoilage: 0, sides: 1, paperUnitPrice: 9, inkCostPerSide: 9.5754, inkNote: "full photo, A3" }],
+    });
+    expect(cost.parts[0].lines[1].detail).toBe("1 side × 9.5754 (full photo, A3)");
+    expect(cost.parts[0].lines[1].amount).toBe(9.58);
   });
 });

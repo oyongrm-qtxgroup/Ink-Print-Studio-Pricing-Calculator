@@ -1,8 +1,10 @@
 // Shapes of the rows stored in Supabase (snake_case, as the database returns them).
 import type { ColorMode, Delivery } from "./calc";
+import type { Coverage } from "./ink";
 
 export type Category = "paper" | "binding" | "extra" | "packaging";
-export type PartKind = "printed" | "component";
+/** printed: paper through the printer; component: bought per piece; machine: time on a machine. */
+export type PartKind = "printed" | "component" | "machine";
 
 export interface Settings {
   user_id?: string;
@@ -11,6 +13,10 @@ export interface Settings {
   hours_per_month: number | null;
   target_margin: number;
   delivery_fuel: number | null;
+  /** Pesos per kWh, from the latest electricity bill. */
+  electricity_rate: number | null;
+  /** Ink a full-page A4 photo takes, in ml. An estimate she can adjust. */
+  ink_ml_full: number;
   setup_done: boolean;
 }
 
@@ -23,13 +29,39 @@ export interface Material {
   paper_size: string | null;
 }
 
-export interface Printer {
+export type MachineKind = "printer" | "laminator" | "cutter" | "heat_press" | "other";
+
+/**
+ * Any machine in the shop. Stored in the "printers" table, which holds every
+ * kind of machine. Only printers print sides, take ink, and can have wear per side.
+ */
+export interface Machine {
   id: string;
   name: string;
-  wear_mode: "direct" | "lifetime";
+  kind: MachineKind;
+  /** years: price spread over the years of use; direct / lifetime: per printed side (printers only). */
+  wear_mode: "years" | "direct" | "lifetime";
   wear_per_side: number | null;
+  /** What she paid for it. */
   printer_price: number | null;
   lifetime_pages: number | null;
+  years: number | null;
+  /** Power while it runs, from its label or specs. */
+  watts: number | null;
+  /** bottles: ink worked out from the bottles; per_side: a typed price per side and size. */
+  ink_mode: "bottles" | "per_side";
+}
+
+/** A machine of kind "printer". */
+export type Printer = Machine;
+
+export interface Ink {
+  id: string;
+  printer_id: string;
+  position: number;
+  name: string;
+  bottle_price: number;
+  bottle_ml: number;
 }
 
 export interface InkRate {
@@ -50,6 +82,7 @@ export type AiField =
   | "sides"
   | "color_mode"
   | "quantity"
+  | "coverage"
   | "label";
 
 export interface Part {
@@ -63,6 +96,11 @@ export interface Part {
   sides: 1 | 2 | null;
   color_mode: ColorMode | null;
   quantity: number | null;
+  /** Printed parts: how much of the sheet is covered in ink. */
+  coverage: Coverage | null;
+  /** Machine parts: which machine, and how many minutes it runs for one piece. */
+  machine_id: string | null;
+  minutes: number | null;
   ai_fields: AiField[];
   /** AI suggestions for the material, best first (only names already in the library). */
   candidates?: string[];
@@ -90,8 +128,23 @@ export interface Product {
 export interface Library {
   settings: Settings | null;
   materials: Material[];
-  printers: Printer[];
+  /** Every machine: printers, laminators, cutting machines and so on. */
+  machines: Machine[];
+  inks: Ink[];
   inkRates: InkRate[];
+}
+
+export const MACHINE_KIND_LABEL: Record<MachineKind, string> = {
+  printer: "Printer",
+  laminator: "Laminator",
+  cutter: "Cutting machine",
+  heat_press: "Heat press",
+  other: "Other",
+};
+
+/** Printers only, for printed parts. */
+export function printersOf(lib: Pick<Library, "machines">): Machine[] {
+  return lib.machines.filter((m) => m.kind === "printer");
 }
 
 export const CATEGORY_LABEL: Record<Category, string> = {

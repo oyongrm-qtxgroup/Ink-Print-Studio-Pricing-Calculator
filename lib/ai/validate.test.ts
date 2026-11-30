@@ -12,7 +12,21 @@ const lib: Library = {
     { id: "wire", name: "Wire-o and hanger", category: "binding", pack_price: 600, pack_size: 50, paper_size: null },
     { id: "sleeve", name: "Clear sleeve A3", category: "packaging", pack_price: 500, pack_size: 100, paper_size: null },
   ],
-  printers: [{ id: "tank", name: "A3 tank inkjet", wear_mode: "direct", wear_per_side: 0.8, printer_price: null, lifetime_pages: null }],
+  machines: [
+    {
+      id: "tank",
+      name: "A3 tank inkjet",
+      kind: "printer",
+      wear_mode: "direct",
+      wear_per_side: 0.8,
+      printer_price: null,
+      lifetime_pages: null,
+      years: null,
+      watts: null,
+      ink_mode: "per_side",
+    },
+  ],
+  inks: [],
   inkRates: [],
 };
 
@@ -24,10 +38,10 @@ const reply: ModelDraft = {
   size_options: ["A3", "A4"],
   size_confidence: "medium",
   parts: [
-    { label: "Cover", kind: "printed", sheets: 1, sides: 1, color_mode: "color", quantity: null, candidate_items: ["Cover paper 250gsm A3", "Gloss paper 200gsm A3"], confidence: "medium" },
-    { label: "Inside pages", kind: "printed", sheets: 12, sides: 1, color_mode: "color", quantity: null, candidate_items: ["gloss paper 200GSM a3"], confidence: "high" },
-    { label: "Binding", kind: "component", sheets: null, sides: null, color_mode: null, quantity: 1, candidate_items: ["Wire-o and hanger", "Gold foil ₱5.00"], confidence: "high" },
-    { label: "Backing board", kind: "component", sheets: null, sides: null, color_mode: null, quantity: 1, candidate_items: ["Chipboard"], confidence: "medium" },
+    { label: "Cover", kind: "printed", sheets: 1, sides: 1, color_mode: "color", coverage: "full", quantity: null, candidate_items: ["Cover paper 250gsm A3", "Gloss paper 200gsm A3"], confidence: "medium" },
+    { label: "Inside pages", kind: "printed", sheets: 12, sides: 1, color_mode: "color", coverage: "half", quantity: null, candidate_items: ["gloss paper 200GSM a3"], confidence: "high" },
+    { label: "Binding", kind: "component", sheets: null, sides: null, color_mode: null, coverage: null, quantity: 1, candidate_items: ["Wire-o and hanger", "Gold foil ₱5.00"], confidence: "high" },
+    { label: "Backing board", kind: "component", sheets: null, sides: null, color_mode: null, coverage: null, quantity: 1, candidate_items: ["Chipboard"], confidence: "medium" },
   ],
   template_match: null,
 };
@@ -87,6 +101,21 @@ describe("sanitizeModelDraft", () => {
     expect(draft.parts[1].quantity).toBeNull();
   });
 
+  it("keeps coverage only on printed parts, and only the three known values", () => {
+    const { draft } = sanitizeModelDraft(
+      {
+        ...reply,
+        parts: [
+          { ...reply.parts[0], coverage: "lots" as never },
+          { ...reply.parts[1] },
+          { ...reply.parts[2], coverage: "full" },
+        ],
+      },
+      names,
+    );
+    expect(draft.parts.map((p) => p.coverage)).toEqual([null, "half", null]);
+  });
+
   it("a template match must name a real template", () => {
     expect(sanitizeModelDraft({ ...reply, template_match: { name: "Desk calendar", confidence: "high" } }, names).draft.template_match).toBeNull();
     expect(
@@ -109,7 +138,8 @@ describe("buildDraft", () => {
     // cover: two papers could fit, so the paper is asked; counts are AI-filled
     expect(p.parts[0].material_id).toBeNull();
     expect(p.parts[0].candidates).toEqual(["Cover paper 250gsm A3", "Gloss paper 200gsm A3"]);
-    expect(p.parts[0].ai_fields).toEqual(["sheets", "sides", "color_mode"]);
+    expect(p.parts[0].ai_fields).toEqual(["sheets", "sides", "color_mode", "coverage"]);
+    expect(p.parts.map((x) => x.coverage)).toEqual(["full", "half", null, null]);
     // inside pages: one clear paper
     expect(p.parts[1].material_id).toBe("gloss");
     expect(p.parts[1].ai_fields).toContain("material_id");
@@ -126,7 +156,7 @@ describe("buildDraft", () => {
   });
 
   it("loads the template's recipe when the photos match one", () => {
-    const tpl: Product = { ...template, parts: [{ key: "k", kind: "printed", label: "Cover", material_id: "cover", sheets: 1, spoilage: 0, sides: 1, color_mode: "color", quantity: null, ai_fields: [] }], minutes_per_piece: 12, selling_price: 350 };
+    const tpl: Product = { ...template, parts: [{ key: "k", kind: "printed", label: "Cover", material_id: "cover", sheets: 1, spoilage: 0, sides: 1, color_mode: "color", quantity: null, coverage: null, machine_id: null, minutes: null, ai_fields: [] }], minutes_per_piece: 12, selling_price: 350 };
     const d = buildDraft({ ...clean, template_match: { name: "Wall calendar A3", confidence: "high" } }, lib, [tpl], "p2", ["a.jpg"]);
     expect(d.meta.source).toBe("template");
     expect(d.meta.templateMatch).toEqual({ id: "tpl", name: "Wall calendar A3" });
