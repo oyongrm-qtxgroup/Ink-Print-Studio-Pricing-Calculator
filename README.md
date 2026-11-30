@@ -20,9 +20,17 @@ that, just **Sign in**.
 It then opens full screen from its own icon, like any other app.
 
 **First run.** A short setup asks for the value of an hour of your time, the
-shop overhead for a month and your working hours, your first paper (pack price
-and sheets in the pack) and your first printer (ink cost per printed side and
-printer wear). Nothing is pre-filled with made-up prices.
+shop overhead for a month and your working hours (and, optionally, the
+electricity rate from your bill), your first paper (pack price and sheets in the
+pack) and your first printer (its ink bottles, what you paid for it and the
+years you expect to use it). Nothing is pre-filled with made-up prices.
+
+**Machines.** Printers, laminators, cutting machines (Cricut and the like),
+heat presses and anything else go under Materials → **+ Machine**. Each one has
+what you paid, the years you expect to use it, and its power in watts (from its
+label). A printer also has its inks: 4, 5, 6 or more bottles, each with its
+price and size in ml. Nobody has to guess how many pages a printer or a bottle
+will do.
 
 ## How the money is worked out
 
@@ -31,16 +39,35 @@ materials = for each printed part: (sheets + spoiled sheets) × paper price per 
                                    + printed sides × ink cost per side
           + for each other part:   quantity × price per piece
 time      = minutes per piece × hour value ÷ 60
-overhead  = printed sides × printer wear per side
+overhead  = printed sides × printer wear per side        (only printers set up per side)
+          + minutes per piece × machine wear per minute
+          + for each machine used: watts ÷ 1000 × minutes ÷ 60 × rate per kWh
           + minutes per piece × (monthly overhead ÷ (hours per month × 60))
 profit    = selling price − materials − time − overhead
 margin    = profit ÷ selling price       (30% and up good, 15–30 warning, under 15 bad)
 you keep  = profit + time                (the labor is your own time)
 order     = pieces × profit − delivery   (fuel only when you deliver by motorcycle)
+
+ink cost per side (printer priced from its bottles)
+          = ml for a full A4 photo × coverage × sheet area in A4s × price per ml
+            coverage: mostly text 5%, half pictures 50%, full photo 100%
+            price per ml: bottle price ÷ bottle ml, averaged over all inks for
+            full color, over the black inks for black and white
+machine wear per minute
+          = Σ (price paid ÷ (years × 12)) over machines ÷ (hours per month × 60)
 ```
 
+Machine wear is a fixed monthly cost, so it is shared across working minutes
+like shop overhead; a machine's electricity is charged only to the products
+that run on it. The ml for a full A4 photo starts at 0.8 (Epson's EcoTank photo
+yields work out to about 0.7; print labs report 0.5–1.2) and can be changed in
+Settings. A printer can still be priced the old way, with a typed ink cost per
+side and wear per side or from lifetime pages; existing printers keep that
+until they are switched.
+
 Spoiled sheets add paper only. Each line is rounded to the centavo and totals
-add up the rounded lines. See `lib/calc.ts` and `lib/calc.test.ts`.
+add up the rounded lines. See `lib/calc.ts`, `lib/ink.ts`, `lib/recipe.ts` and
+their tests.
 
 ## Stack
 
@@ -93,7 +120,14 @@ any other account.
 ## Database
 
 Migrations live in `supabase/migrations`. `scripts/sb-query.mjs` applies SQL
-through the Supabase Management API.
+through the Supabase Management API. The `printers` table holds every machine
+(column `kind`); ink bottles are in `inks`. Every migration is additive, so it
+can be applied before the matching app is deployed.
+
+The browser tests can run against a local stack instead of a spare project:
+`npx supabase init`, copy the migrations in, `npx supabase start` (Docker), put
+its URL and publishable key in `.env.local`, then `npm run build && npm run e2e`.
+`npx supabase db reset` gives a fresh database for the next run.
 
 If the password is ever forgotten: the built-in Supabase mailer only sends to
 members of the Supabase organization, so a reset email will not arrive. Set a

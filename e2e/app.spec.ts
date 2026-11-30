@@ -74,6 +74,8 @@ test("first run: create the account and finish the guided setup", async () => {
   await page.getByLabel("Shop overhead a month").fill("4800");
   await page.getByRole("button", { name: "160 hours" }).click();
   await expect(page.getByText("= ₱0.50 a minute")).toBeVisible();
+  // the electricity rate is optional here; it is asked when a machine needs it
+  await expect(page.getByText("Electricity rate · optional")).toBeVisible();
   await page.getByRole("button", { name: "Next" }).click();
 
   // Step 3: first paper, by the pack; the app derives the sheet price
@@ -85,15 +87,20 @@ test("first run: create the account and finish the guided setup", async () => {
   await expect(page.getByText("₱9.00 per sheet")).toBeVisible();
   await page.getByRole("button", { name: "Save paper and continue" }).click();
 
-  // Step 4: first printer with ink per side and wear per side
+  // Step 4: first printer. New printers start with ink from the bottles and
+  // wear over the years; this one is entered the old way, per side, so the
+  // calendar test case below keeps its known numbers.
   await expect(page.getByRole("heading", { name: "Your first printer" })).toBeVisible();
   await page.getByLabel("Printer name").fill("A3 tank inkjet");
+  await expect(page.getByRole("button", { name: "From the bottles" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Over the years" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Per side, I know it" }).click();
   const rate = page.getByTestId("ink-rate-0");
   await expect(rate.getByRole("button", { name: "A3", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(rate.getByRole("button", { name: "Full color" })).toHaveAttribute("aria-pressed", "true");
   await page.getByLabel("Ink cost per side").fill("4.20");
-  await page.getByLabel("Printer price").fill("16000");
-  await page.getByLabel("Pages it will print in its life").fill("20000");
+  await page.getByRole("button", { name: "Per side", exact: true }).click();
+  await page.getByLabel("Wear per side").fill("0.80");
   await expect(page.getByText("₱0.80 wear per side")).toBeVisible();
   await page.getByRole("button", { name: "Finish setup" }).click();
 
@@ -345,6 +352,95 @@ test("with no AI key, the photo step falls back to manual entry", async () => {
   await expect(page.getByText("Drafting from photos is not switched on yet, so enter the parts by hand.")).toBeVisible();
   await expect(page.locator(".thumb-head img")).toBeVisible();
   await page.unroute("**/api/draft");
+});
+
+test("machines: a six-ink printer, a laminator and electricity from the bill", async () => {
+  // A printer priced from its six ink bottles, worn down over four years
+  await page.goto("/materials");
+  await page.getByRole("link", { name: "+ Machine" }).click();
+  await expect(page.getByRole("button", { name: "Printer", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByLabel("Printer name").fill("Photo printer A3");
+  await page.getByRole("button", { name: "6 inks" }).click();
+  await expect(page.getByLabel("Ink 6 name")).toHaveValue("Light magenta");
+  await page.getByLabel("Black bottle price").fill("389");
+  await page.getByLabel("Black bottle size").fill("70");
+  await page.getByRole("button", { name: "Use ₱389.00 · 70 ml for every ink" }).click();
+  await expect(page.getByLabel("Light magenta bottle size")).toHaveValue("70");
+  // ₱389 ÷ 70 ml × 0.8 ml for a full A4 photo; a text page is 5% of that
+  await expect(page.getByTestId("ink-estimate")).toHaveText("Full-color A4 photo ≈ ₱4.45 · black text page ≈ ₱0.22");
+  await page.getByLabel("What you paid for it").fill("18000");
+  await page.getByRole("button", { name: "4 years" }).click();
+  await expect(page.getByText("₱375.00 a month = ₱0.0391 a working minute")).toBeVisible();
+  await page.getByLabel("Power it uses").fill("19");
+  await page.getByRole("button", { name: "Save machine" }).click();
+  await expect(page).toHaveURL(/\/materials$/);
+  await expect(page.getByText("6 inks: Black ₱5.5571/ml", { exact: false })).toBeVisible();
+
+  // A laminator: no inks, no pages, just price, years and power
+  await page.getByRole("link", { name: "+ Machine" }).click();
+  await page.getByRole("button", { name: "Laminator" }).click();
+  await expect(page.getByText("How many inks does it take?")).toHaveCount(0);
+  await page.getByLabel("Machine name").fill("A3 laminator");
+  await page.getByLabel("What you paid for it").fill("3600");
+  await page.getByRole("button", { name: "3 years" }).click();
+  await expect(page.getByText("₱100.00 a month", { exact: false })).toBeVisible();
+  await page.getByLabel("Power it uses").fill("400");
+  await page.getByRole("button", { name: "Save machine" }).click();
+  await expect(page).toHaveURL(/\/materials$/);
+  await expect(page.getByTestId("machine-wear-total")).toContainText("₱475.00 a month ÷ 160 hours");
+
+  // A laminated photo card
+  await page.goto("/new");
+  await page.getByRole("button", { name: "Enter it by hand" }).click();
+  await page.getByLabel("Product name").fill("Laminated photo card A3");
+  await page.getByRole("button", { name: "Greeting card", exact: true }).click();
+  await page.getByRole("button", { name: "+ Add a printed part" }).click();
+  const card = page.getByTestId("printed-part").nth(0);
+  await card.getByRole("button", { name: "Cover paper 250gsm A3" }).click();
+  await card.getByRole("button", { name: "1", exact: true }).click();
+  // two printers now, so it asks; this one prices ink from the bottles
+  await page.getByRole("region", { name: "Printer" }).getByRole("button", { name: "Photo printer A3" }).click();
+  await expect(card.getByText("Ink on the page · pick one")).toBeVisible();
+  await card.getByRole("button", { name: "Full photo" }).click();
+  // two minutes on the laminator
+  const machines = page.getByRole("region", { name: "Machines used" });
+  await machines.getByRole("button", { name: "A3 laminator" }).click();
+  await expect(machines.getByText("A3 laminator · minutes for one piece?")).toBeVisible();
+  await machines.getByRole("button", { name: "2 min", exact: true }).click();
+  // the electricity rate is asked once, worked out from the bill
+  const rateGap = page.getByTestId("rate-gap");
+  await rateGap.getByRole("button", { name: "From my bill" }).click();
+  await rateGap.getByLabel("Amount due on the bill").fill("3250");
+  await rateGap.getByLabel("kWh used on the bill").fill("260");
+  await expect(rateGap.getByText("₱12.50 per kWh", { exact: true })).toBeVisible();
+  await rateGap.getByRole("button", { name: "Save ₱12.50 per kWh" }).click();
+  await expect(page.getByText("all answered")).toBeVisible();
+  await page.getByRole("button", { name: "Looks right" }).click();
+
+  await page.getByRole("button", { name: "5 min", exact: true }).click();
+  await page.getByLabel("Selling price").fill("120");
+  await page.getByRole("button", { name: "Show profit" }).click();
+  const b = page.getByTestId("breakdown");
+  // ink: 0.8 ml × full × A3 (2 A4s) × ₱5.5571 a ml
+  await expect(b.getByText("Ink, 1 side × 8.8914 (full photo, A3)")).toBeVisible();
+  await expect(b.getByTestId("materials")).toHaveText("17.89");
+  await expect(b.getByTestId("time")).toHaveText("7.50");
+  // ₱475 a month ÷ 9,600 working minutes × 5 min; the per-side printer is not this product's
+  await expect(b.getByTestId("machine-wear")).toHaveText(/Machine wear, 5 min × 0\.0495\s*0\.25/);
+  await expect(b.getByTestId("electricity")).toHaveText(/Electricity, A3 laminator 2 min at 400 W\s*0\.17/);
+  await expect(b.getByText(/^Printer wear/)).toHaveCount(0);
+  await expect(b.getByTestId("overhead")).toHaveText("2.92");
+  await expect(b.getByTestId("total-cost")).toHaveText("₱28.31");
+  await expect(b.getByTestId("profit")).toHaveText("₱91.69");
+  await expect(b.getByTestId("margin")).toHaveText("76.4% margin");
+  await page.getByRole("button", { name: "Save product" }).click();
+  await expect(page).toHaveURL(/\/products\//);
+  await expect(page.getByTestId("total-cost")).toHaveText("₱28.31");
+
+  // Machine wear is shared across working minutes, so the calendar now carries
+  // 12 min × ₱0.0495 = ₱0.59 of it: ₱207.50 → ₱208.09
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.getByTestId("product-list").getByText("₱208.09 cost · ₱350.00 price").first()).toBeVisible();
 });
 
 test("sign out and back in keeps everything", async () => {

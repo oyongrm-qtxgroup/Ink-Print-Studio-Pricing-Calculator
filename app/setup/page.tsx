@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useApp } from "@/components/AppProvider";
-import { MaterialForm, PrinterForm } from "@/components/forms";
+import { ElectricityRateInput, MachineForm, MaterialForm } from "@/components/forms";
 import { AmountInput, Chip, ErrorText, Screen } from "@/components/ui";
 import { peso, rate, shopOverheadPerMinute } from "@/lib/calc";
 import { saveSettings } from "@/lib/data";
@@ -27,6 +27,7 @@ function Setup() {
   const [hour, setHour] = useState<number | null>(s?.hour_value ?? null);
   const [overhead, setOverhead] = useState<number | null>(s?.monthly_overhead ?? null);
   const [hours, setHours] = useState<number | null>(s?.hours_per_month ?? null);
+  const [kwhRate, setKwhRate] = useState<number | null>(s?.electricity_rate ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -88,10 +89,13 @@ function Setup() {
             style={{ gap: 16 }}
             onSubmit={(e) => {
               e.preventDefault();
-              if (overhead != null && hours) void save({ monthly_overhead: overhead, hours_per_month: hours }, 2);
+              if (overhead != null && hours) void save({ monthly_overhead: overhead, hours_per_month: hours, electricity_rate: kwhRate }, 2);
             }}
           >
-            <p>The shop&apos;s share of electricity, rent, internet and the like for a month, and how many hours you work in a month.</p>
+            <p>
+              The shop&apos;s share of rent, internet, lights, aircon and the like for a month, and how many hours you work in a month.
+              Machines are counted on their own, from their power and the rate on your bill.
+            </p>
             <AmountInput label="Shop overhead a month" prefix="₱" suffix="a month" value={overhead} onChange={setOverhead} name="monthly-overhead" />
             <div className="field">
               <AmountInput label="Working hours a month" value={hours} onChange={setHours} suffix="hours" integer name="hours-per-month" />
@@ -108,6 +112,7 @@ function Setup() {
                 {peso(overhead)} a month ÷ {hours} hours = ₱{rate(shopOverheadPerMinute(overhead, hours))} a minute
               </p>
             ) : null}
+            <ElectricityRateInput label="Electricity rate · optional" value={kwhRate} onChange={setKwhRate} />
             <ErrorText>{error}</ErrorText>
             <div className="btn-row">
               <button className="btn ghost" type="button" onClick={() => setStep(0)}>
@@ -140,8 +145,12 @@ function Setup() {
 
         {step === 3 && (
           <div className="stack" style={{ gap: 16 }}>
-            <p>Add the printer you use most. Its ink cost and wear are counted for every printed side.</p>
-            <PrinterForm
+            <p>
+              Add the printer you use most: its ink bottles, what you paid, and how many years you expect to use it. Laminators, cutting
+              machines and others can be added later from Materials.
+            </p>
+            <MachineForm
+              fixedKind="printer"
               suggestSize={firstPaper?.paper_size ?? null}
               submitLabel="Finish setup"
               onSaved={async () => {

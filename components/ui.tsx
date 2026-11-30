@@ -74,7 +74,7 @@ export function Tabs() {
   const path = usePathname();
   const tabs = [
     { href: "/", label: "Products", match: (p: string) => p === "/" || p.startsWith("/products") },
-    { href: "/materials", label: "Materials", match: (p: string) => p.startsWith("/materials") || p.startsWith("/printers") },
+    { href: "/materials", label: "Materials", match: (p: string) => p.startsWith("/materials") || p.startsWith("/machines") || p.startsWith("/printers") },
     { href: "/settings", label: "Settings", match: (p: string) => p.startsWith("/settings") },
   ];
   return (

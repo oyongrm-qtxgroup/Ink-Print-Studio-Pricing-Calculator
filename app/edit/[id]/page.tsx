@@ -8,8 +8,8 @@ import { AmountInput, Chip, ErrorText, Screen, Stepper, TopBar } from "@/compone
 import { peso } from "@/lib/calc";
 import { saveProduct, saveSettings, signedPhotoUrls } from "@/lib/data";
 import { dropDraft, getDraft, putDraft, type Draft, type DraftStep } from "@/lib/draft";
-import { emptyProduct } from "@/lib/recipe";
-import type { Product } from "@/lib/types";
+import { emptyProduct, onlyPrinter } from "@/lib/recipe";
+import type { Library, Product } from "@/lib/types";
 
 export default function EditPage() {
   return (
@@ -21,13 +21,13 @@ export default function EditPage() {
 
 const MINUTE_CHIPS = [5, 10, 15, 20, 30, 45, 60];
 
-function startDraft(id: string, products: Product[], printers: { id: string }[]): Draft {
+function startDraft(id: string, products: Product[], library: Library): Draft {
   const existing = getDraft(id);
   if (existing) return existing;
   const saved = products.find((p) => p.id === id);
   if (saved) return { product: structuredClone(saved), meta: { source: "edit" }, step: "parts" };
   const blank = emptyProduct(id);
-  if (printers.length === 1) blank.printer_id = printers[0].id;
+  blank.printer_id = onlyPrinter(library);
   return { product: blank, meta: { source: "manual" }, step: "parts" };
 }
 
@@ -35,7 +35,7 @@ function Editor() {
   const { id } = useParams<{ id: string }>();
   const { sb, library, products, reload } = useReady();
   const router = useRouter();
-  const [draft, setDraft] = useState<Draft>(() => startDraft(id, products, library.printers));
+  const [draft, setDraft] = useState<Draft>(() => startDraft(id, products, library));
   const [photoUrl, setPhotoUrl] = useState<string | undefined>();
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);

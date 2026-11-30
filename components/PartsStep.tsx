@@ -1,17 +1,31 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { rate } from "@/lib/calc";
 import type { ColorMode } from "@/lib/calc";
-import { saveInkRate } from "@/lib/data";
+import { saveInkRate, saveMachineWatts, saveSettings } from "@/lib/data";
 import type { Draft } from "@/lib/draft";
-import { missingFor, newPart, norm, type Missing } from "@/lib/recipe";
-import { CATEGORY_LABEL, type AiField, type Category, type Library, type Material, type Part, type Product } from "@/lib/types";
+import { COVERAGE_HELP, COVERAGE_LABEL, type Coverage } from "@/lib/ink";
+import { missingFor, newMachinePart, newPart, norm, type Missing } from "@/lib/recipe";
+import {
+  CATEGORY_LABEL,
+  MACHINE_KIND_LABEL,
+  printersOf,
+  type AiField,
+  type Category,
+  type Library,
+  type Material,
+  type Part,
+  type Product,
+} from "@/lib/types";
 import { useApp } from "./AppProvider";
-import { COLOR_LABEL, InkCostInput, MaterialForm, SizeChips } from "./forms";
-import { Chip, ErrorText, Sheet, Stepper } from "./ui";
+import { COLOR_LABEL, ElectricityRateInput, InkCostInput, MachineForm, MaterialForm, SizeChips } from "./forms";
+import { AmountInput, Chip, ErrorText, Sheet, Stepper } from "./ui";
 
 export const PRODUCT_TYPES = ["Calendar", "Sticker sheet", "Invitation set", "Greeting card", "Planner", "Notebook", "Photo print", "Other"];
 const SHEET_CHIPS = [1, 2, 4, 6, 12, 24];
+const MINUTE_CHIPS = [1, 2, 5, 10, 15];
+const COVERAGES: Coverage[] = ["light", "half", "full"];
 
 export const without = (list: AiField[], f: AiField) => list.filter((x) => x !== f);
 
@@ -41,11 +55,17 @@ export function PartsStep({
   const { sb, reload } = useApp();
   const p = draft.product;
   const [adding, setAdding] = useState<{ partKey?: string; category?: Category; kind: "printed" | "component" } | null>(null);
+  const [addingMachine, setAddingMachine] = useState(false);
   const gaps = partsGaps(p, library);
   const papers = library.materials.filter((m) => m.category === "paper");
   const others = library.materials.filter((m) => m.category !== "paper");
   const printed = p.parts.filter((x) => x.kind === "printed");
   const components = p.parts.filter((x) => x.kind === "component");
+  const machineParts = p.parts.filter((x) => x.kind === "machine");
+  const printers = printersOf(library);
+  const printer = printers.find((x) => x.id === p.printer_id);
+  // Coverage matters when the ink is worked out from the bottles.
+  const showCoverage = printer ? printer.ink_mode === "bottles" : printers.some((x) => x.ink_mode === "bottles");
   const missingOf = (i: number, t: Missing["type"]) => gaps.some((g) => g.type === t && "part" in g && g.part === i);
   const idx = (part: Part) => p.parts.findIndex((x) => x.key === part.key);
 
@@ -205,6 +225,20 @@ export function PartsStep({
             ))}
           </div>
         );
+        const coverageChips = (
+          <div className="chips">
+            {COVERAGES.map((c) => (
+              <Chip
+                key={c}
+                on={part.coverage === c}
+                ai={part.ai_fields.includes("coverage")}
+                onClick={() => setPart(part.key, { coverage: c }, ["coverage"])}
+              >
+                {COVERAGE_LABEL[c]}
+              </Chip>
+            ))}
+          </div>
+        );
         const colorChips = (
           <div className="chips">
             {(["color", "bw"] as ColorMode[]).map((c) => (
@@ -268,6 +302,13 @@ export function PartsStep({
               <span className="label">{missingOf(i, "part_color") ? "Color · pick one" : "Color"}</span>
               {colorChips}
             </div>
+            {showCoverage && (
+              <div className={missingOf(i, "part_coverage") ? "ask" : "field"} data-testid="coverage">
+                <span className="label">{missingOf(i, "part_coverage") ? "Ink on the page · pick one" : "Ink on the page"}</span>
+                {coverageChips}
+                {part.coverage && <span className="help">{COVERAGE_HELP[part.coverage]}</span>}
+              </div>
+            )}
           </section>
         );
       })}
@@ -363,7 +404,7 @@ export function PartsStep({
         <section className={gaps.some((g) => g.type === "printer") ? "ask" : "part"} aria-label="Printer">
           <span className="label">{gaps.some((g) => g.type === "printer") ? "Printer · pick one" : "Printer"}</span>
           <div className="chips">
-            {library.printers.map((pr) => (
+            {printers.map((pr) => (
               <Chip key={pr.id} on={p.printer_id === pr.id} onClick={() => update((x) => ({ ...x, printer_id: pr.id }))}>
                 {pr.name}
               </Chip>
@@ -372,12 +413,121 @@ export function PartsStep({
         </section>
       )}
 
+      {/* ---------- machines ---------- */}
+      <section className="part" aria-label="Machines used">
+        <div className="part-head">
+          <span className="label">Machines used</span>
+        </div>
+        <p className="help">
+          Tap each machine this product runs on, then how many minutes it runs for one piece. Its electricity is worked out from its power
+          and your rate. Wear is already shared across your working hours.
+        </p>
+        <div className="chips">
+          {library.machines.map((m) => {
+            const used = machineParts.find((x) => x.machine_id === m.id);
+            return (
+              <Chip
+                key={m.id}
+                on={!!used}
+                onClick={() => (used ? removePart(used.key) : addPart(newMachinePart(m)))}
+                label={used ? `Remove ${m.name}` : undefined}
+              >
+                {m.name}
+              </Chip>
+            );
+          })}
+          <Chip add onClick={() => setAddingMachine(true)}>
+            + New machine
+          </Chip>
+        </div>
+        {machineParts.map((mp) => {
+          const i = idx(mp);
+          const m = library.machines.find((x) => x.id === mp.machine_id);
+          if (!m) {
+            return (
+              <div key={mp.key} className="ask">
+                <span className="label">{mp.label} · this machine was deleted</span>
+                <button type="button" className="btn small ghost" onClick={() => removePart(mp.key)}>
+                  Take it off this product
+                </button>
+              </div>
+            );
+          }
+          return (
+            <div key={mp.key} className={missingOf(i, "part_minutes") ? "ask" : "field"} data-testid="machine-part">
+              <span className="label">
+                {m.name} · {missingOf(i, "part_minutes") ? "minutes for one piece?" : "minutes for one piece"}
+              </span>
+              <Stepper
+                label={`${m.name} minutes`}
+                unit="min"
+                value={mp.minutes}
+                min={0}
+                onChange={(v) => setPart(mp.key, { minutes: v })}
+              />
+              <div className="chips">
+                {MINUTE_CHIPS.map((n) => (
+                  <Chip key={n} on={mp.minutes === n} onClick={() => setPart(mp.key, { minutes: n })}>
+                    {n} min
+                  </Chip>
+                ))}
+              </div>
+              <span className="help">{MACHINE_KIND_LABEL[m.kind]}{m.watts != null ? ` · ${m.watts} W` : ""}</span>
+            </div>
+          );
+        })}
+      </section>
+
+      {gaps
+        .filter((g): g is Extract<Missing, { type: "machine_watts" }> => g.type === "machine_watts")
+        .map((g) => (
+          <WattsGap key={g.machineId} gap={g} library={library} onSaved={reload} sb={sb} />
+        ))}
+      {gaps.some((g) => g.type === "electricity_rate") && <RateGap onSaved={reload} sb={sb} />}
+
+      {gaps
+        .filter((g): g is Extract<Missing, { type: "printer_inks" }> => g.type === "printer_inks")
+        .map((g) => (
+          <div key={g.printerId} className="ask" data-testid="inks-gap">
+            <span className="label">Ink bottles needed · {printers.find((x) => x.id === g.printerId)?.name}</span>
+            <p>This printer works out ink from its bottles, but none are saved yet.</p>
+            <Link className="btn small ghost" href={`/machines/${g.printerId}`}>
+              Add its ink bottles
+            </Link>
+          </div>
+        ))}
+      {gaps
+        .filter((g): g is Extract<Missing, { type: "paper_area" }> => g.type === "paper_area")
+        .map((g) => (
+          <div key={g.materialId} className="ask" data-testid="area-gap">
+            <span className="label">Paper size not readable · “{g.paperSize}”</span>
+            <p>The ink depends on the sheet size. Write it like 8.5x13 (inches) or 10x15 cm on the paper.</p>
+            <Link className="btn small ghost" href={`/materials/${g.materialId}`}>
+              Fix the paper size
+            </Link>
+          </div>
+        ))}
+
       {/* ---------- ink prices not in the library yet ---------- */}
       {gaps
         .filter((g): g is Extract<Missing, { type: "ink_rate" }> => g.type === "ink_rate")
         .map((g) => (
           <InkGap key={`${g.printerId}|${g.paperSize}|${g.colorMode}`} gap={g} library={library} onSaved={reload} sb={sb} />
         ))}
+
+      {addingMachine && (
+        <Sheet title="New machine" onClose={() => setAddingMachine(false)}>
+          <MachineForm
+            submitLabel="Save to machines"
+            onSaved={async (m) => {
+              await reload();
+              if (m.kind === "printer" && !p.printer_id && printed.length > 0) update((x) => ({ ...x, printer_id: m.id }));
+              else addPart(newMachinePart(m));
+              setAddingMachine(false);
+            }}
+          />
+        </Sheet>
+      )}
 
       {adding && (
         <Sheet
@@ -416,7 +566,7 @@ function InkGap({
   const [cost, setCost] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const printer = library.printers.find((x) => x.id === gap.printerId);
+  const printer = library.machines.find((x) => x.id === gap.printerId);
   return (
     <div className="ask" data-testid="ink-gap">
       <span className="label">
@@ -448,3 +598,79 @@ function InkGap({
 }
 
 export { CATEGORY_LABEL };
+
+function WattsGap({
+  gap,
+  library,
+  onSaved,
+  sb,
+}: {
+  gap: Extract<Missing, { type: "machine_watts" }>;
+  library: Library;
+  onSaved: () => Promise<void>;
+  sb: ReturnType<typeof useApp>["sb"];
+}) {
+  const [watts, setWatts] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const machine = library.machines.find((x) => x.id === gap.machineId);
+  return (
+    <div className="ask" data-testid="watts-gap">
+      <span className="label">Power needed once · {machine?.name}</span>
+      <AmountInput label="Power it uses" value={watts} onChange={setWatts} suffix="watts" decimals={1} name="gap-watts" />
+      <span className="help">Look for “W” on its label, power adapter or specs.</span>
+      <ErrorText>{error}</ErrorText>
+      <button
+        type="button"
+        className="btn small"
+        disabled={watts == null || busy}
+        onClick={async () => {
+          setBusy(true);
+          setError(null);
+          try {
+            await saveMachineWatts(sb, gap.machineId, watts!);
+            await onSaved();
+          } catch (e) {
+            setError(e instanceof Error ? e.message : "Could not save.");
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        Save {watts != null ? `${watts} W` : "power"} for next time
+      </button>
+    </div>
+  );
+}
+
+function RateGap({ onSaved, sb }: { onSaved: () => Promise<void>; sb: ReturnType<typeof useApp>["sb"] }) {
+  const [value, setValue] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="ask" data-testid="rate-gap">
+      <span className="label">Electricity rate needed once</span>
+      <ElectricityRateInput label="From your latest bill" value={value} onChange={setValue} />
+      <ErrorText>{error}</ErrorText>
+      <button
+        type="button"
+        className="btn small"
+        disabled={value == null || busy}
+        onClick={async () => {
+          setBusy(true);
+          setError(null);
+          try {
+            await saveSettings(sb, { electricity_rate: value });
+            await onSaved();
+          } catch (e) {
+            setError(e instanceof Error ? e.message : "Could not save.");
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        Save ₱{value != null ? rate(value) : "–"} per kWh
+      </button>
+    </div>
+  );
+}

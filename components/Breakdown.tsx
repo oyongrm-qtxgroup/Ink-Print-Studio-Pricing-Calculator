@@ -74,7 +74,7 @@ export function Breakdown({
         <div className="bar-legend" style={{ marginTop: 8 }} aria-hidden="true">
           <span><i style={{ background: "var(--ink)" }} />Materials</span>
           <span><i style={{ background: "var(--ink-2)" }} />Your time</span>
-          <span><i style={{ background: "var(--line-strong)" }} />Wear and shop</span>
+          <span><i style={{ background: "var(--line-strong)" }} />Machines and shop</span>
           <span><i style={{ background: "var(--good)" }} />Profit</span>
         </div>
       </div>
@@ -110,13 +110,27 @@ export function Breakdown({
           <span data-testid="time">{money(cost.time.amount)}</span>
         </div>
         <div className="r head">
-          <span><i className="dot" style={{ background: "var(--line-strong)" }} />Printer wear, shop</span>
+          <span><i className="dot" style={{ background: "var(--line-strong)" }} />Machines and shop</span>
           <span data-testid="overhead">{money(cost.overhead)}</span>
         </div>
-        <div className="r sub">
-          <span>Printer wear, {cost.wear.detail}</span>
-          <span>{money(cost.wear.amount)}</span>
-        </div>
+        {cost.wear.amount > 0 && (
+          <div className="r sub">
+            <span>Printer wear, {cost.wear.detail}</span>
+            <span>{money(cost.wear.amount)}</span>
+          </div>
+        )}
+        {cost.machineWearPerMinute > 0 && (
+          <div className="r sub" data-testid="machine-wear">
+            <span>Machine wear, {cost.machineWear.detail}</span>
+            <span>{money(cost.machineWear.amount)}</span>
+          </div>
+        )}
+        {cost.electricity.map((l, i) => (
+          <div key={i} className="r sub" data-testid="electricity">
+            <span>Electricity, {l.label} {l.detail}</span>
+            <span>{money(l.amount)}</span>
+          </div>
+        ))}
         <div className="r sub">
           <span>Shop overhead, {cost.shop.detail}</span>
           <span>{money(cost.shop.amount)}</span>

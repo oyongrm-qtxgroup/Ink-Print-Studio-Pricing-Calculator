@@ -1,9 +1,20 @@
 "use client";
 import { useState } from "react";
-import { peso, rate, unitPrice, wearPerSide } from "@/lib/calc";
-import { deleteInkRate, saveInkRate, saveMaterial, savePrinter } from "@/lib/data";
+import { electricityCost, peso, rate, ratePerKwh, round2, shopOverheadPerMinute, unitPrice, wearPerMonth, wearPerSide } from "@/lib/calc";
+import { deleteInkRate, saveInkRate, saveInks, saveMachine, saveMaterial } from "@/lib/data";
+import { DEFAULT_ML_FULL_A4, INK_SETS, inkCostPerSide, inkPricePerMl, isBlackInk } from "@/lib/ink";
 import { norm } from "@/lib/recipe";
-import { CATEGORY_LABEL, PAPER_SIZES, type Category, type InkRate, type Material, type Printer } from "@/lib/types";
+import {
+  CATEGORY_LABEL,
+  MACHINE_KIND_LABEL,
+  PAPER_SIZES,
+  type Category,
+  type Ink,
+  type InkRate,
+  type Machine,
+  type MachineKind,
+  type Material,
+} from "@/lib/types";
 import type { ColorMode } from "@/lib/calc";
 import { useApp } from "./AppProvider";
 import { AmountInput, Chip, ErrorText } from "./ui";
@@ -40,7 +51,7 @@ export function SizeChips({
         <div className="input">
           <input
             aria-label="Other paper size"
-            placeholder="e.g. 8.5x13"
+            placeholder="e.g. 8.5x13 (inches) or 10x15 cm"
             value={known ? "" : value ?? ""}
             onChange={(e) => onChange(e.target.value.slice(0, 20))}
           />
@@ -165,7 +176,7 @@ export function MaterialForm({
 const COLOR_LABEL: Record<ColorMode, string> = { color: "Full color", bw: "Black and white" };
 export { COLOR_LABEL };
 
-/** Ink cost per printed side: typed, or worked out from ink price ÷ pages. */
+/** A typed ink cost per printed side, for a printer priced per side. */
 export function InkCostInput({
   value,
   onChange,
@@ -175,47 +186,10 @@ export function InkCostInput({
   onChange: (v: number | null) => void;
   label?: string;
 }) {
-  const [mode, setMode] = useState<"direct" | "work">("direct");
-  const [inkPrice, setInkPrice] = useState<number | null>(null);
-  const [pages, setPages] = useState<number | null>(null);
   return (
     <div className="field">
       <span className="label">{label}</span>
-      <div className="segmented" role="group" aria-label="How to enter ink cost">
-        <button type="button" aria-pressed={mode === "direct"} onClick={() => setMode("direct")}>
-          I know it
-        </button>
-        <button type="button" aria-pressed={mode === "work"} onClick={() => setMode("work")}>
-          Work it out
-        </button>
-      </div>
-      {mode === "direct" ? (
-        <AmountInput prefix="₱" value={value} onChange={onChange} suffix="per side" decimals={4} placeholder="0.00" name="ink-cost" ariaLabel="Ink cost per side" />
-      ) : (
-        <>
-          <AmountInput
-            label="Ink price"
-            prefix="₱"
-            value={inkPrice}
-            onChange={(v) => {
-              setInkPrice(v);
-              onChange(v != null && pages ? v / pages : null);
-            }}
-            suffix="bottles or cartridge"
-          />
-          <AmountInput
-            label="Pages it prints"
-            value={pages}
-            integer
-            onChange={(v) => {
-              setPages(v);
-              onChange(inkPrice != null && v ? inkPrice / v : null);
-            }}
-            suffix="pages of this size"
-          />
-          {value != null && <p className="derived">₱{rate(value)} per side</p>}
-        </>
-      )}
+      <AmountInput prefix="₱" value={value} onChange={onChange} suffix="per side" decimals={4} placeholder="0.00" name="ink-cost" ariaLabel="Ink cost per side" />
     </div>
   );
 }
@@ -228,25 +202,151 @@ interface RateDraft {
   cost_per_side: number | null;
 }
 
-export function PrinterForm({
+interface InkDraft {
+  key: string;
+  name: string;
+  bottle_price: number | null;
+  bottle_ml: number | null;
+}
+
+const KIND_ORDER: MachineKind[] = ["printer", "laminator", "cutter", "heat_press", "other"];
+const NAME_HINT: Record<MachineKind, string> = {
+  printer: "e.g. Epson L18050",
+  laminator: "e.g. A3 laminator",
+  cutter: "e.g. Cricut Maker 3",
+  heat_press: "e.g. Mug press",
+  other: "e.g. Electric paper cutter",
+};
+const YEAR_CHIPS = [2, 3, 4, 5, 7];
+
+const inkKey = () => `ink-${Math.random().toString(36).slice(2)}`;
+const inkSet = (n: number, keep: InkDraft[] = []): InkDraft[] =>
+  (INK_SETS[n] ?? Array.from({ length: n }, (_, i) => `Ink ${i + 1}`)).map((name, i) => ({
+    key: keep[i]?.key ?? inkKey(),
+    name,
+    bottle_price: keep[i]?.bottle_price ?? null,
+    bottle_ml: keep[i]?.bottle_ml ?? null,
+  }));
+const inkComplete = (i: InkDraft) => !!i.name.trim() && i.bottle_price != null && i.bottle_ml != null && i.bottle_ml > 0;
+
+/** One row per ink the printer takes, with the bottle price and size printed on it. */
+function InkBottles({ inks, onChange, mlFullA4 }: { inks: InkDraft[]; onChange: (v: InkDraft[]) => void; mlFullA4: number }) {
+  const set = (key: string, patch: Partial<InkDraft>) => onChange(inks.map((i) => (i.key === key ? { ...i, ...patch } : i)));
+  const first = inks[0];
+  const complete = inks.filter(inkComplete);
+  const allDone = complete.length === inks.length && inks.length > 0;
+  const color = allDone ? inkPricePerMl(complete.map((i) => ({ name: i.name, bottle_price: i.bottle_price!, bottle_ml: i.bottle_ml! })), "color") : null;
+  const bw = allDone ? inkPricePerMl(complete.map((i) => ({ name: i.name, bottle_price: i.bottle_price!, bottle_ml: i.bottle_ml! })), "bw") : null;
+  const blacks = inks.filter((i) => isBlackInk(i.name)).map((i) => i.name.trim());
+  const sameAll = inks.length > 1 && first && first.bottle_price != null && first.bottle_ml != null;
+
+  return (
+    <div className="stack" style={{ gap: 12 }}>
+      <div className="field">
+        <span className="label">How many inks does it take?</span>
+        <div className="chips">
+          {[4, 5, 6].map((n) => (
+            <Chip key={n} on={inks.length === n} onClick={() => onChange(inkSet(n, inks))}>
+              {n} inks
+            </Chip>
+          ))}
+        </div>
+        <p className="help">Price and size are on each bottle or the receipt. Rename an ink if yours is different.</p>
+      </div>
+      {inks.map((ink, i) => (
+        <div key={ink.key} className="ink-row" data-testid={`ink-${i}`}>
+          <div className="ink-name">
+            <i className="ink-dot" style={{ background: inkSwatch(ink.name) }} aria-hidden="true" />
+            <input aria-label={`Ink ${i + 1} name`} value={ink.name} maxLength={40} onChange={(e) => set(ink.key, { name: e.target.value })} />
+            {inks.length > 1 && (
+              <button type="button" className="link-btn" style={{ color: "var(--bad)" }} aria-label={`Remove ${ink.name || `ink ${i + 1}`}`} onClick={() => onChange(inks.filter((x) => x.key !== ink.key))}>
+                Remove
+              </button>
+            )}
+          </div>
+          <div className="ink-fields">
+            <AmountInput ariaLabel={`${ink.name || `Ink ${i + 1}`} bottle price`} prefix="₱" value={ink.bottle_price} onChange={(v) => set(ink.key, { bottle_price: v })} placeholder="0.00" />
+            <AmountInput ariaLabel={`${ink.name || `Ink ${i + 1}`} bottle size`} value={ink.bottle_ml} onChange={(v) => set(ink.key, { bottle_ml: v })} suffix="ml" placeholder="65" decimals={1} />
+          </div>
+          {i === 0 && sameAll && (
+            <button
+              type="button"
+              className="link-btn"
+              style={{ alignSelf: "flex-start" }}
+              onClick={() => onChange(inks.map((x) => ({ ...x, bottle_price: first.bottle_price, bottle_ml: first.bottle_ml })))}
+            >
+              Use {peso(first.bottle_price!)} · {first.bottle_ml} ml for every ink
+            </button>
+          )}
+        </div>
+      ))}
+      <button type="button" className="btn ghost small" onClick={() => onChange([...inks, { key: inkKey(), name: "", bottle_price: null, bottle_ml: null }])}>
+        + Add an ink
+      </button>
+      {color !== null && bw !== null ? (
+        <p className="derived" aria-live="polite" data-testid="ink-estimate">
+          Full-color A4 photo ≈ {peso(round2(inkCostPerSide({ mlFullA4, coverage: "full", areaInA4: 1, pricePerMl: color })))} · black text page ≈{" "}
+          {peso(round2(inkCostPerSide({ mlFullA4, coverage: "light", areaInA4: 1, pricePerMl: bw })))}
+        </p>
+      ) : (
+        <p className="help">
+          Each printed part says how much of the page is covered, so a photo costs more ink than a page of text.
+          {blacks.length === 0 && inks.length > 0 ? " Name the black ink “Black” so black and white prints use it." : ""}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A small color swatch for well-known ink names. */
+function inkSwatch(name: string): string {
+  const n = name.toLowerCase();
+  if (isBlackInk(n)) return "var(--key)";
+  if (n.includes("light cyan")) return "#7fd3ee";
+  if (n.includes("light magenta")) return "#f59cc6";
+  if (n.includes("cyan")) return "#00a3d9";
+  if (n.includes("magenta")) return "#d6197a";
+  if (n.includes("yellow")) return "#f2c200";
+  if (n.includes("red")) return "#d9262c";
+  if (n.includes("gray") || n.includes("grey")) return "#8a919b";
+  return "var(--line-strong)";
+}
+
+export function MachineForm({
   initial,
   initialRates = [],
+  initialInks = [],
+  fixedKind,
   suggestSize,
   onSaved,
-  submitLabel = "Save printer",
+  submitLabel = "Save machine",
 }: {
-  initial?: Partial<Printer>;
+  initial?: Partial<Machine>;
   initialRates?: InkRate[];
+  initialInks?: Ink[];
+  fixedKind?: MachineKind;
   suggestSize?: string | null;
-  onSaved: (p: Printer) => void;
+  onSaved: (m: Machine) => void;
   submitLabel?: string;
 }) {
-  const { sb } = useApp();
+  const { sb, library } = useApp();
+  const settings = library?.settings;
+  const [kind, setKind] = useState<MachineKind>(fixedKind ?? initial?.kind ?? "printer");
   const [name, setName] = useState(initial?.name ?? "");
-  const [wearMode, setWearMode] = useState<Printer["wear_mode"]>(initial?.wear_mode ?? "lifetime");
+  const isPrinter = kind === "printer";
+  const legacyLifetime = initial?.wear_mode === "lifetime";
+  const [wearMode, setWearMode] = useState<Machine["wear_mode"]>(initial?.wear_mode ?? "years");
   const [wearDirect, setWearDirect] = useState<number | null>(initial?.wear_per_side ?? null);
   const [price, setPrice] = useState<number | null>(initial?.printer_price ?? null);
+  const [years, setYears] = useState<number | null>(initial?.years ?? null);
   const [lifetime, setLifetime] = useState<number | null>(initial?.lifetime_pages ?? null);
+  const [watts, setWatts] = useState<number | null>(initial?.watts ?? null);
+  const [inkMode, setInkMode] = useState<Machine["ink_mode"]>(initial?.id ? (initial.ink_mode ?? "per_side") : "bottles");
+  const [inks, setInks] = useState<InkDraft[]>(
+    initialInks.length
+      ? initialInks.map((i) => ({ key: i.id, name: i.name, bottle_price: i.bottle_price, bottle_ml: i.bottle_ml }))
+      : inkSet(4),
+  );
   const [rates, setRates] = useState<RateDraft[]>(
     initialRates.length
       ? initialRates.map((r) => ({ ...r, key: r.id }))
@@ -256,12 +356,16 @@ export function PrinterForm({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const wear =
-    wearMode === "direct"
+  const mode: Machine["wear_mode"] = isPrinter ? wearMode : "years";
+  const monthly = mode === "years" && price != null && years ? wearPerMonth(price, years) : null;
+  const perSide =
+    mode === "direct"
       ? wearDirect
-      : price != null && lifetime
+      : mode === "lifetime" && price != null && lifetime
         ? wearPerSide({ mode: "lifetime", printerPrice: price, lifetimePages: lifetime })
         : null;
+  const wearReady = mode === "years" ? monthly != null : perSide != null;
+
   const completeRates = rates.filter((r) => r.paper_size?.trim() && r.color_mode && r.cost_per_side != null);
   const dupes = new Set<string>();
   const hasDupes = completeRates.some((r) => {
@@ -270,7 +374,11 @@ export function PrinterForm({
     dupes.add(k);
     return false;
   });
-  const ready = name.trim() && wear != null && completeRates.length > 0 && !hasDupes;
+  const inksReady = inks.length > 0 && inks.every(inkComplete);
+  const inkReady = !isPrinter || (inkMode === "bottles" ? inksReady : completeRates.length > 0 && !hasDupes);
+  const ready = !!name.trim() && wearReady && inkReady;
+  const hours = Number(settings?.hours_per_month ?? 0);
+  const switchingToBottles = isPrinter && initial?.id && initial.ink_mode === "per_side" && inkMode === "bottles";
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -278,24 +386,37 @@ export function PrinterForm({
     setBusy(true);
     setError(null);
     try {
-      const p = await savePrinter(sb, {
+      const m = await saveMachine(sb, {
         id: initial?.id,
         name,
-        wear_mode: wearMode,
-        wear_per_side: wearMode === "direct" ? wearDirect : null,
-        printer_price: wearMode === "lifetime" ? price : null,
-        lifetime_pages: wearMode === "lifetime" ? lifetime : null,
+        kind,
+        wear_mode: mode,
+        wear_per_side: mode === "direct" ? wearDirect : null,
+        printer_price: mode === "direct" ? null : price,
+        lifetime_pages: mode === "lifetime" ? lifetime : null,
+        years: mode === "years" ? years : null,
+        watts,
+        ink_mode: isPrinter ? inkMode : "per_side",
       });
-      for (const id of removed) await deleteInkRate(sb, id);
-      for (const r of completeRates) {
-        await saveInkRate(sb, {
-          printer_id: p.id,
-          paper_size: r.paper_size!.trim(),
-          color_mode: r.color_mode!,
-          cost_per_side: r.cost_per_side!,
-        });
+      if (isPrinter && inkMode === "bottles") {
+        await saveInks(
+          sb,
+          m.id,
+          inks.map((i) => ({ name: i.name, bottle_price: i.bottle_price!, bottle_ml: i.bottle_ml! })),
+        );
       }
-      onSaved(p);
+      if (isPrinter && inkMode === "per_side") {
+        for (const id of removed) await deleteInkRate(sb, id);
+        for (const r of completeRates) {
+          await saveInkRate(sb, {
+            printer_id: m.id,
+            paper_size: r.paper_size!.trim(),
+            color_mode: r.color_mode!,
+            cost_per_side: r.cost_per_side!,
+          });
+        }
+      }
+      onSaved(m);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save.");
     } finally {
@@ -308,15 +429,27 @@ export function PrinterForm({
 
   return (
     <form className="stack" style={{ gap: 18 }} onSubmit={submit}>
+      {!fixedKind && (
+        <div className="field">
+          <span className="label">Kind of machine</span>
+          <div className="chips">
+            {KIND_ORDER.map((k) => (
+              <Chip key={k} on={kind === k} onClick={() => setKind(k)} disabled={!!initial?.id && (k === "printer") !== (initial.kind === "printer")}>
+                {MACHINE_KIND_LABEL[k]}
+              </Chip>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="field">
-        <label className="label" htmlFor="printer-name">
-          Printer name
+        <label className="label" htmlFor="machine-name">
+          {isPrinter ? "Printer name" : "Machine name"}
         </label>
         <div className="input">
           <input
-            id="printer-name"
-            name="printer-name"
-            placeholder="e.g. A3 tank inkjet"
+            id="machine-name"
+            name="machine-name"
+            placeholder={NAME_HINT[kind]}
             value={name}
             onChange={(e) => setName(e.target.value)}
             maxLength={120}
@@ -325,86 +458,209 @@ export function PrinterForm({
         </div>
       </div>
 
-      <div className="stack" style={{ gap: 14 }}>
-        <span className="section-title">Ink cost per printed side</span>
-        <p className="help">It depends on the paper size and whether the print is full color.</p>
-        {rates.map((r, i) => (
-          <div key={r.key} className="part" data-testid={`ink-rate-${i}`}>
-            <SizeChips value={r.paper_size} onChange={(s) => update(r.key, { paper_size: s })} />
+      {isPrinter && (
+        <div className="stack" style={{ gap: 14 }}>
+          <span className="section-title">Ink</span>
+          <div className="segmented" role="group" aria-label="How to price the ink">
+            <button type="button" aria-pressed={inkMode === "bottles"} onClick={() => setInkMode("bottles")}>
+              From the bottles
+            </button>
+            <button type="button" aria-pressed={inkMode === "per_side"} onClick={() => setInkMode("per_side")}>
+              Per side, I know it
+            </button>
+          </div>
+          {switchingToBottles && (
+            <p className="notice warn">Products printed on this printer will ask once how much of each page is covered in ink.</p>
+          )}
+          {inkMode === "bottles" ? (
+            <InkBottles inks={inks} onChange={setInks} mlFullA4={Number(settings?.ink_ml_full) || DEFAULT_ML_FULL_A4} />
+          ) : (
+            <>
+              <p className="help">One price per printed side for each paper size and color.</p>
+              {rates.map((r, i) => (
+                <div key={r.key} className="part" data-testid={`ink-rate-${i}`}>
+                  <SizeChips value={r.paper_size} onChange={(s) => update(r.key, { paper_size: s })} />
+                  <div className="field">
+                    <span className="label">Color</span>
+                    <div className="chips">
+                      {(["color", "bw"] as ColorMode[]).map((c) => (
+                        <Chip key={c} on={r.color_mode === c} onClick={() => update(r.key, { color_mode: c })}>
+                          {COLOR_LABEL[c]}
+                        </Chip>
+                      ))}
+                    </div>
+                  </div>
+                  <InkCostInput value={r.cost_per_side} onChange={(v) => update(r.key, { cost_per_side: v })} />
+                  {rates.length > 1 && (
+                    <button
+                      type="button"
+                      className="link-btn"
+                      style={{ alignSelf: "flex-start", color: "var(--bad)" }}
+                      onClick={() => {
+                        if (r.id) setRemoved((x) => [...x, r.id!]);
+                        setRates((rs) => rs.filter((x) => x.key !== r.key));
+                      }}
+                    >
+                      Remove this ink cost
+                    </button>
+                  )}
+                </div>
+              ))}
+              {hasDupes && <ErrorText>Two ink costs have the same size and color.</ErrorText>}
+              <button
+                type="button"
+                className="btn ghost small"
+                onClick={() =>
+                  setRates((rs) => [
+                    ...rs,
+                    { key: `new-${Date.now()}`, paper_size: rs.at(-1)?.paper_size ?? null, color_mode: null, cost_per_side: null },
+                  ])
+                }
+              >
+                + Add another size or color
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      <div className="stack" style={{ gap: 12 }}>
+        <span className="section-title">Wear</span>
+        {isPrinter && (
+          <div className="segmented" role="group" aria-label="How to work out wear">
+            <button type="button" aria-pressed={mode === "years"} onClick={() => setWearMode("years")}>
+              Over the years
+            </button>
+            {legacyLifetime && (
+              <button type="button" aria-pressed={mode === "lifetime"} onClick={() => setWearMode("lifetime")}>
+                Lifetime pages
+              </button>
+            )}
+            <button type="button" aria-pressed={mode === "direct"} onClick={() => setWearMode("direct")}>
+              Per side
+            </button>
+          </div>
+        )}
+        {mode === "years" && (
+          <>
+            <p className="help">What it cost, spread over the years you expect to use it. No page counts needed.</p>
+            <AmountInput label="What you paid for it" prefix="₱" value={price} onChange={setPrice} name="machine-price" />
             <div className="field">
-              <span className="label">Color</span>
+              <AmountInput label="Years you expect to use it" value={years} onChange={setYears} suffix="years" decimals={1} name="machine-years" />
               <div className="chips">
-                {(["color", "bw"] as ColorMode[]).map((c) => (
-                  <Chip key={c} on={r.color_mode === c} onClick={() => update(r.key, { color_mode: c })}>
-                    {COLOR_LABEL[c]}
+                {YEAR_CHIPS.map((y) => (
+                  <Chip key={y} on={years === y} onClick={() => setYears(y)}>
+                    {y} years
                   </Chip>
                 ))}
               </div>
             </div>
-            <InkCostInput value={r.cost_per_side} onChange={(v) => update(r.key, { cost_per_side: v })} />
-            {rates.length > 1 && (
-              <button
-                type="button"
-                className="link-btn"
-                style={{ alignSelf: "flex-start", color: "var(--bad)" }}
-                onClick={() => {
-                  if (r.id) setRemoved((x) => [...x, r.id!]);
-                  setRates((rs) => rs.filter((x) => x.key !== r.key));
-                }}
-              >
-                Remove this ink cost
-              </button>
+            {monthly != null && (
+              <p className="derived" aria-live="polite">
+                {peso(monthly)} a month
+                {hours > 0 ? ` = ₱${rate(shopOverheadPerMinute(monthly, hours))} a working minute` : ""}
+              </p>
             )}
-          </div>
-        ))}
-        {hasDupes && <ErrorText>Two ink costs have the same size and color.</ErrorText>}
-        <button
-          type="button"
-          className="btn ghost small"
-          onClick={() =>
-            setRates((rs) => [
-              ...rs,
-              { key: `new-${Date.now()}`, paper_size: rs.at(-1)?.paper_size ?? null, color_mode: null, cost_per_side: null },
-            ])
-          }
-        >
-          + Add another size or color
-        </button>
+          </>
+        )}
+        {mode === "lifetime" && (
+          <>
+            <AmountInput label="Printer price" prefix="₱" value={price} onChange={setPrice} name="printer-price" />
+            <AmountInput label="Pages it will print in its life" value={lifetime} onChange={setLifetime} integer suffix="pages" name="lifetime-pages" />
+          </>
+        )}
+        {mode === "direct" && (
+          <AmountInput prefix="₱" value={wearDirect} onChange={setWearDirect} suffix="per side" decimals={4} name="wear-direct" ariaLabel="Wear per side" />
+        )}
+        {mode !== "years" && perSide != null && <p className="derived">₱{rate(perSide)} wear per side</p>}
       </div>
 
       <div className="stack" style={{ gap: 12 }}>
-        <span className="section-title">Printer wear per printed side</span>
-        <p className="help">What the printer itself costs you each time it prints a side.</p>
-        <div className="segmented" role="group" aria-label="How to enter wear">
-          <button type="button" aria-pressed={wearMode === "lifetime"} onClick={() => setWearMode("lifetime")}>
-            From printer price
-          </button>
-          <button type="button" aria-pressed={wearMode === "direct"} onClick={() => setWearMode("direct")}>
-            I know it
-          </button>
-        </div>
-        {wearMode === "lifetime" ? (
-          <>
-            <AmountInput label="Printer price" prefix="₱" value={price} onChange={setPrice} name="printer-price" />
-            <AmountInput
-              label="Pages it will print in its life"
-              value={lifetime}
-              onChange={setLifetime}
-              integer
-              suffix="pages"
-              name="lifetime-pages"
-            />
-          </>
-        ) : (
-          <AmountInput prefix="₱" value={wearDirect} onChange={setWearDirect} suffix="per side" decimals={4} name="wear-direct" ariaLabel="Wear per side" />
+        <span className="section-title">Electricity</span>
+        <AmountInput label="Power it uses" value={watts} onChange={setWatts} suffix="watts" decimals={1} name="machine-watts" />
+        <p className="help">
+          Look for “W” on its label, power adapter or specs.
+          {isPrinter ? " Printers use little power, usually under 30 W while printing." : ""} Leave it empty if you are not sure yet; a
+          product that uses it will ask.
+        </p>
+        {watts != null && settings?.electricity_rate != null && (
+          <p className="derived">
+            {peso(electricityCost(watts, 60, settings.electricity_rate))} for an hour of use at ₱{rate(settings.electricity_rate)} a kWh
+          </p>
         )}
-        {wear != null && <p className="derived">₱{rate(wear)} wear per side</p>}
       </div>
 
       <ErrorText>{error}</ErrorText>
+      {!ready && name.trim() && isPrinter && inkMode === "bottles" && !inksReady && (
+        <p className="help">Fill in the price and size of every ink, or remove the ones it does not take.</p>
+      )}
       <button className="btn" type="submit" disabled={!ready || busy}>
         {busy ? "Saving…" : submitLabel}
       </button>
     </form>
+  );
+}
+
+/** Electricity rate per kWh: typed, or worked out from the latest bill. */
+export function ElectricityRateInput({
+  value,
+  onChange,
+  label = "Electricity rate",
+}: {
+  value: number | null;
+  onChange: (v: number | null) => void;
+  label?: string;
+}) {
+  const [mode, setMode] = useState<"rate" | "bill">("rate");
+  const [amount, setAmount] = useState<number | null>(null);
+  const [kwh, setKwh] = useState<number | null>(null);
+  // Stored to four decimals, like the database column.
+  const fromBill = (a: number | null, k: number | null) => onChange(a != null && k ? Math.round(ratePerKwh(a, k) * 10000) / 10000 : null);
+  return (
+    <div className="field">
+      <span className="label">{label}</span>
+      <div className="segmented" role="group" aria-label="How to enter the electricity rate">
+        <button type="button" aria-pressed={mode === "rate"} onClick={() => setMode("rate")}>
+          I know the rate
+        </button>
+        <button type="button" aria-pressed={mode === "bill"} onClick={() => setMode("bill")}>
+          From my bill
+        </button>
+      </div>
+      {mode === "rate" ? (
+        <AmountInput prefix="₱" value={value} onChange={onChange} suffix="per kWh" decimals={4} name="electricity-rate" ariaLabel="Electricity rate per kWh" />
+      ) : (
+        <>
+          <AmountInput
+            label="Amount due on the bill"
+            prefix="₱"
+            value={amount}
+            onChange={(v) => {
+              setAmount(v);
+              fromBill(v, kwh);
+            }}
+            name="bill-amount"
+          />
+          <AmountInput
+            label="kWh used on the bill"
+            value={kwh}
+            onChange={(v) => {
+              setKwh(v);
+              fromBill(amount, v);
+            }}
+            suffix="kWh"
+            decimals={1}
+            name="bill-kwh"
+          />
+        </>
+      )}
+      {value != null ? (
+        <p className="derived" aria-live="polite">
+          ₱{rate(value)} per kWh
+        </p>
+      ) : (
+        <p className="help">Rates change every month. Update this when a new bill comes.</p>
+      )}
+    </div>
   );
 }
