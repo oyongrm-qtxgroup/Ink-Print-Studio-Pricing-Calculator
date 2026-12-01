@@ -64,7 +64,7 @@ function Materials() {
       </div>
       <div className="body">
         {(filter === "all" || isCategory || filter === "machines") && (
-          <div className="btn-row">
+          <div className="btn-row actions-top">
             {(filter === "all" || isCategory) && (
               <Link className="btn ghost small" href={withFilter("/materials/new", filter, isCategory ? { category: filter } : {})}>
                 + Material
@@ -78,6 +78,7 @@ function Materials() {
           </div>
         )}
 
+        <div className="sections">
         {CATEGORY_ORDER.map((cat) => {
           if (!shows(cat)) return null;
           const items = library.materials.filter((m) => m.category === cat);
@@ -210,6 +211,8 @@ function Materials() {
             </div>
           </section>
         )}
+
+        </div>
 
         {filter === "all" && (
           <p className="help">

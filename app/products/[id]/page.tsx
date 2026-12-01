@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useReady } from "@/components/AppProvider";
 import { Breakdown } from "@/components/Breakdown";
 import { OrderSheet } from "@/components/OrderSheet";
-import { ErrorText, Screen, TopBar } from "@/components/ui";
+import { ErrorText, Screen, TopBar, Tabs } from "@/components/ui";
 import type { Delivery } from "@/lib/calc";
 import { deleteProduct, signedPhotoUrls, updateProductFields } from "@/lib/data";
 import { putDraft } from "@/lib/draft";
@@ -37,11 +37,12 @@ function ProductView() {
 
   if (!local) {
     return (
-      <div className="app">
+      <div className="app narrow">
         <TopBar title="Not found" back="/" />
         <div className="body">
           <p>This product is not in your list.</p>
         </div>
+        <Tabs desktopOnly />
       </div>
     );
   }
@@ -62,7 +63,7 @@ function ProductView() {
   }
 
   return (
-    <div className="app">
+    <div className="app narrow">
       <TopBar title={product.name} aside="per piece" back="/" />
       <div className="body">
         {product.photos.length > 0 && (
@@ -139,6 +140,7 @@ function ProductView() {
         </button>
       </div>
       {logging && <OrderSheet startWith={saved} onClose={() => setLogging(false)} />}
+      <Tabs desktopOnly />
     </div>
   );
 }

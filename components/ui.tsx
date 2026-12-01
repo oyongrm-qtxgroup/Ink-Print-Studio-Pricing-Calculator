@@ -50,7 +50,18 @@ export function Screen({
   return <>{children}</>;
 }
 
-export function TopBar({ title, aside, back }: { title: React.ReactNode; aside?: React.ReactNode; back?: string | (() => void) }) {
+export function TopBar({
+  title,
+  aside,
+  back,
+  action,
+}: {
+  title: React.ReactNode;
+  aside?: React.ReactNode;
+  back?: string | (() => void);
+  /** The screen's main button, shown in the header on a wide screen (a phone shows it in the page instead). */
+  action?: React.ReactNode;
+}) {
   const router = useRouter();
   return (
     <header className="top">
@@ -67,12 +78,23 @@ export function TopBar({ title, aside, back }: { title: React.ReactNode; aside?:
         )}
         <h1>{title}</h1>
       </div>
-      {aside != null && <span className="aside">{aside}</span>}
+      {(aside != null || action) && (
+        <div className="top-end">
+          {aside != null && <span className="aside">{aside}</span>}
+          {action && <div className="top-action">{action}</div>}
+        </div>
+      )}
     </header>
   );
 }
 
-export function Tabs() {
+/**
+ * The main navigation. On a phone it is the bar of tabs at the bottom; on a
+ * wide screen (laptop, desktop) it is a sidebar on the left with the badge.
+ * desktopOnly: screens that have no tabs on a phone (a recipe, a product)
+ * still get the sidebar on a wide screen.
+ */
+export function Tabs({ desktopOnly }: { desktopOnly?: boolean } = {}) {
   const path = usePathname();
   const tabs: { href: string; label: string; icon: IconName; match: (p: string) => boolean }[] = [
     { href: "/", label: "Products", icon: "products", match: (p) => p === "/" || p.startsWith("/products") },
@@ -81,7 +103,11 @@ export function Tabs() {
     { href: "/settings", label: "Settings", icon: "settings", match: (p) => p.startsWith("/settings") },
   ];
   return (
-    <nav className="tabs" aria-label="Main">
+    <nav className={`tabs${desktopOnly ? " desktop-only" : ""}`} aria-label="Main">
+      <Link href="/" className="nav-brand">
+        <img src="/icons/badge-192.png" alt="" width={44} height={44} />
+        <span>Ink Print Studio</span>
+      </Link>
       {tabs.map((t) => (
         <Link key={t.href} href={t.href} aria-current={t.match(path) ? "page" : undefined}>
           <Icon name={t.icon} strokeWidth={t.match(path) ? 2 : 1.75} />

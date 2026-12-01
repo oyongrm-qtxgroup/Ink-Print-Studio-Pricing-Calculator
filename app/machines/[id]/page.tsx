@@ -3,7 +3,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { useReady } from "@/components/AppProvider";
 import { MachineForm } from "@/components/forms";
-import { ErrorText, Screen, TopBar } from "@/components/ui";
+import { ErrorText, Screen, TopBar, Tabs } from "@/components/ui";
 import { deleteMachine } from "@/lib/data";
 import { materialsHref, parseFilter } from "@/lib/library";
 import { inksOf, normalizeProduct } from "@/lib/recipe";
@@ -38,8 +38,9 @@ function MachineEdit() {
 
   if (id !== "new" && !existing) {
     return (
-      <div className="app">
+      <div className="app narrow">
         <TopBar title="Not found" back={back} />
+        <Tabs desktopOnly />
       </div>
     );
   }
@@ -47,7 +48,7 @@ function MachineEdit() {
   const title = existing ? `Edit ${MACHINE_KIND_LABEL[existing.kind].toLowerCase()}` : "New machine";
 
   return (
-    <div className="app">
+    <div className="app narrow">
       <TopBar title={title} back={back} />
       <div className="body">
         <MachineForm
@@ -87,6 +88,7 @@ function MachineEdit() {
           </>
         )}
       </div>
+      <Tabs desktopOnly />
     </div>
   );
 }

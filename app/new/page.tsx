@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useReady } from "@/components/AppProvider";
-import { Chip, Screen, TopBar } from "@/components/ui";
+import { Chip, Screen, TopBar, Tabs } from "@/components/ui";
 import { putDraft } from "@/lib/draft";
 import { emptyProduct, fromTemplate, newKey } from "@/lib/recipe";
 
@@ -26,7 +26,7 @@ function NewProduct() {
   }
 
   return (
-    <div className="app">
+    <div className="app narrow">
       <TopBar title="New product" back="/" />
       <div className="body">
         <Link className="btn" href="/new/photos">
@@ -56,6 +56,7 @@ function NewProduct() {
           </section>
         )}
       </div>
+      <Tabs desktopOnly />
     </div>
   );
 }

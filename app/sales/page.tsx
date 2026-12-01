@@ -81,9 +81,17 @@ function Sales() {
 
   return (
     <div className="app has-tabs">
-      <TopBar title="Sales" aside={plural(orders.length, "order", "orders")} />
+      <TopBar
+        title="Sales"
+        aside={plural(orders.length, "order", "orders")}
+        action={
+          <button type="button" className="btn small" onClick={() => setSheet({})}>
+            + Log an order
+          </button>
+        }
+      />
       <div className="body">
-        <button type="button" className="btn" onClick={() => setSheet({})}>
+        <button type="button" className="btn mobile-only" onClick={() => setSheet({})}>
           + Log an order
         </button>
 
@@ -95,6 +103,7 @@ function Sales() {
           </div>
         ) : (
           <>
+            <div className="dash-row chart-row">
             <section className="stack" style={{ gap: 8 }} aria-labelledby="by-month">
               <h2 className="section-title" id="by-month">
                 Sales by month
@@ -143,6 +152,7 @@ function Sales() {
                 ))}
               </ol>
             </section>
+            </div>
 
             <div className="filter-bar period-bar">
               <div className="filter-strip" role="group" aria-label="Period">
@@ -187,6 +197,7 @@ function Sales() {
               </p>
             )}
 
+            <div className="dash-row halves">
             <section className="stack" style={{ gap: 6 }} aria-labelledby="popular">
               <h2 className="section-title" id="popular">
                 Most popular
@@ -247,6 +258,7 @@ function Sales() {
                 </button>
               )}
             </section>
+            </div>
           </>
         )}
       </div>

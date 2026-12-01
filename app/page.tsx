@@ -48,7 +48,15 @@ function Products() {
 
   return (
     <div className="app has-tabs">
-      <TopBar title="Products" aside={`${products.length} saved`} />
+      <TopBar
+        title="Products"
+        aside={`${products.length} saved`}
+        action={
+          <Link className="btn small" href="/new">
+            + New product
+          </Link>
+        }
+      />
       <div className="body">
         {products.length > 0 && (
           <section className="margin-card" aria-label="Average margin">
@@ -76,7 +84,7 @@ function Products() {
             <p>Add your first product with photos or by hand. Its profit is worked out from your saved prices.</p>
           </div>
         ) : (
-          <div className="list" data-testid="product-list">
+          <div className="list product-grid" data-testid="product-list">
             {rows.map(({ p, cost, margin, gaps }) => {
               const thumb = p.photos[0] ? thumbs[p.photos[0]] : undefined;
               return (
@@ -110,7 +118,7 @@ function Products() {
           </div>
         )}
         <div className="spacer" />
-        <Link className="btn" href="/new">
+        <Link className="btn mobile-only" href="/new">
           + New product
         </Link>
       </div>

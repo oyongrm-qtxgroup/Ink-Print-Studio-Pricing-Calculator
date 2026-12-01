@@ -19,6 +19,12 @@ that, just **Sign in**.
 
 It then opens full screen from its own icon, like any other app.
 
+**Phone, tablet or computer.** The same app works in any browser. On a phone
+the tabs are at the bottom; on a laptop or desktop (from about 900px wide) they
+become a sidebar, lists use two columns, the Sales screen lays its parts side by
+side, and forms keep a comfortable reading width. On a computer it can be
+installed too (Edge or Chrome: the install icon in the address bar).
+
 **First run.** A short setup asks for the value of an hour of your time, the
 shop overhead for a month and your working hours (and, optionally, the
 electricity rate from your bill), your first paper (pack price and sheets in the

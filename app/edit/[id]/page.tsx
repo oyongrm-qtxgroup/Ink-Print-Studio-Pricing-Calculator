@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useReady } from "@/components/AppProvider";
 import { Breakdown } from "@/components/Breakdown";
 import { PartsStep, partsGaps } from "@/components/PartsStep";
-import { AmountInput, Chip, ErrorText, Screen, Stepper, TopBar } from "@/components/ui";
+import { AmountInput, Chip, ErrorText, Screen, Stepper, TopBar, Tabs } from "@/components/ui";
 import { peso } from "@/lib/calc";
 import { saveProduct, saveSettings, signedPhotoUrls } from "@/lib/data";
 import { dropDraft, getDraft, putDraft, type Draft, type DraftStep } from "@/lib/draft";
@@ -78,7 +78,7 @@ function Editor() {
 
   if (draft.step === "parts") {
     return (
-      <div className="app has-bar">
+      <div className="app has-bar narrow">
         <TopBar
           title={draft.meta.source === "ai" || draft.meta.templateMatch ? "Is this right?" : isSaved ? "Edit recipe" : "What is it made of?"}
           aside={gaps.length === 0 ? "all answered" : `${gaps.length} left to answer`}
@@ -104,6 +104,7 @@ function Editor() {
             {gaps.length > 0 ? `Answer ${gaps.length} more` : !p.name.trim() ? "Add a product name" : "Looks right"}
           </button>
         </div>
+        <Tabs desktopOnly />
       </div>
     );
   }
@@ -111,7 +112,7 @@ function Editor() {
   if (draft.step === "time") {
     const ready = p.minutes_per_piece != null && p.selling_price != null && p.selling_price > 0;
     return (
-      <div className="app has-bar">
+      <div className="app has-bar narrow">
         <TopBar title="Time and price" aside="last step" back={() => go("parts")} />
         <div className="body">
           <div className="field">
@@ -193,12 +194,13 @@ function Editor() {
             {p.minutes_per_piece == null ? "Set the time" : !ready ? "Set the price" : "Show profit"}
           </button>
         </div>
+        <Tabs desktopOnly />
       </div>
     );
   }
 
   return (
-    <div className="app has-bar">
+    <div className="app has-bar narrow">
       <TopBar title={p.name || "Breakdown"} aside="per piece" back={() => go("time")} />
       <div className="body">
         <Breakdown
@@ -223,6 +225,7 @@ function Editor() {
           {saving ? "Saving…" : "Save product"}
         </button>
       </div>
+      <Tabs desktopOnly />
     </div>
   );
 }

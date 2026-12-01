@@ -3,7 +3,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { useReady } from "@/components/AppProvider";
 import { MaterialForm } from "@/components/forms";
-import { ErrorText, Screen, TopBar } from "@/components/ui";
+import { ErrorText, Screen, TopBar, Tabs } from "@/components/ui";
 import { deleteMaterial } from "@/lib/data";
 import { CATEGORY_ORDER, materialsHref, parseFilter } from "@/lib/library";
 import type { Category } from "@/lib/types";
@@ -33,14 +33,15 @@ function MaterialEdit() {
 
   if (id !== "new" && !existing) {
     return (
-      <div className="app">
+      <div className="app narrow">
         <TopBar title="Not found" back={back} />
+        <Tabs desktopOnly />
       </div>
     );
   }
 
   return (
-    <div className="app">
+    <div className="app narrow">
       <TopBar title={existing ? "Edit material" : "New material"} back={back} />
       <div className="body">
         <MaterialForm
@@ -82,6 +83,7 @@ function MaterialEdit() {
           </>
         )}
       </div>
+      <Tabs desktopOnly />
     </div>
   );
 }

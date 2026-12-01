@@ -782,6 +782,67 @@ test("the main screens look as approved", async () => {
   await shot("parts.png");
 });
 
+test("on a laptop: sidebar, wide lists, dialogs in the middle", async () => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const noSidewaysScroll = async () => {
+    const [scroll, client] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+    expect(scroll).toBeLessThanOrEqual(client);
+  };
+
+  await page.goto("/");
+  await expect(page.getByTestId("product-list")).toBeVisible();
+  // the tabs become a sidebar on the left, with the badge
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const navBox = (await nav.boundingBox())!;
+  expect(navBox.x).toBe(0);
+  expect(navBox.width).toBeLessThan(300);
+  expect(navBox.height).toBeGreaterThan(700);
+  await expect(nav.getByRole("link", { name: "Ink Print Studio" })).toBeVisible();
+  // the main button sits in the header; products in two columns
+  await expect(page.locator("header").getByRole("link", { name: "+ New product" })).toBeVisible();
+  const rows = page.getByTestId("product-list").locator(".item");
+  const [first, second] = [(await rows.nth(0).boundingBox())!, (await rows.nth(1).boundingBox())!];
+  expect(Math.abs(first.y - second.y)).toBeLessThan(2);
+  expect(second.x).toBeGreaterThan(first.x + first.width);
+  await noSidewaysScroll();
+
+  // the four totals in one row
+  await page.goto("/sales");
+  await expect(page.getByTestId("sales-chart")).toBeVisible();
+  const tiles = await Promise.all(["kpi-sales", "kpi-profit", "kpi-orders", "kpi-pieces"].map((id) => page.getByTestId(id).boundingBox()));
+  expect(new Set(tiles.map((b) => Math.round(b!.y))).size).toBe(1);
+  await noSidewaysScroll();
+  // a sheet opens as a dialog in the middle of the window
+  await page.locator("header").getByRole("button", { name: "+ Log an order" }).click();
+  const dialog = (await page.getByRole("dialog", { name: "Log an order" }).boundingBox())!;
+  expect(Math.abs(dialog.x + dialog.width / 2 - 640)).toBeLessThan(4);
+  expect(dialog.y).toBeGreaterThan(0);
+  await page.keyboard.press("Escape");
+
+  for (const path of ["/materials", "/settings"]) {
+    await page.goto(path);
+    await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+    await noSidewaysScroll();
+  }
+  // a product and its recipe keep the sidebar and a reading width
+  await page.goto("/");
+  await page.getByTestId("product-list").getByText("Laminated photo card A3").click();
+  await expect(page.getByTestId("breakdown")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+  expect((await page.getByTestId("breakdown").boundingBox())!.width).toBeLessThanOrEqual(680);
+  await noSidewaysScroll();
+
+  if (process.platform === "linux") {
+    for (const [path, name] of [["/", "products-laptop.png"], ["/materials", "materials-laptop.png"]] as const) {
+      await page.goto(path);
+      await page.waitForLoadState("networkidle");
+      await page.evaluate(() => document.fonts.ready);
+      await expect(page).toHaveScreenshot(name, { animations: "disabled", mask: [page.locator("img")], maxDiffPixelRatio: 0.01 });
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+});
+
 test("sign out and back in keeps everything", async () => {
   await page.goto("/settings");
   await page.getByRole("button", { name: "Sign out" }).click();

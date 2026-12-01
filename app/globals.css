@@ -560,3 +560,132 @@ input[type="range"] { width: 100%; accent-color: var(--cyan); margin: 0; height:
 .popular small { font-size: 13.5px; color: var(--ink-2); }
 .meter { display: block; height: 8px; border-radius: 999px; background: var(--cyan-tint); overflow: hidden; }
 .meter i { display: block; height: 100%; border-radius: 999px; background: var(--cyan); }
+
+/* ======================================================================
+   Wider screens. The phone layout above is the base and is unchanged
+   below 600px; these rules only add to it.
+   ====================================================================== */
+
+/* The header's end: a note, and on a wide screen the screen's main button. */
+.top-end { display: flex; align-items: baseline; gap: 16px; }
+.top-action { display: none; }
+
+/* Groups of sections; on a phone they simply stack, spaced like the rest of the body. */
+.dash-row, .sections { display: flex; flex-direction: column; gap: 14px; }
+/* Navigation that exists only on a wide screen (screens without tabs on a phone). */
+.tabs.desktop-only { display: none; }
+.tabs .nav-brand { display: none; }
+
+/* ---------- tablet: a wider column, tabs still at the bottom ---------- */
+@media (min-width: 600px) and (max-width: 899.98px) {
+  .app, .tabs, .actionbar, .sheet { max-width: 720px; }
+}
+
+/* ---------- laptop and desktop: sidebar, wide content ---------- */
+@media (min-width: 900px) {
+  :root { --nav-w: 248px; --content-w: 1160px; --narrow-w: 760px; --gutter: 40px; }
+  body { background: var(--paper); }
+
+  /* The color bar runs across the whole window. */
+  .app::before { position: fixed; top: 0; left: 0; right: 0; z-index: 30; }
+  .app { max-width: none; margin: 0; padding-top: 5px; }
+  .app.has-tabs, .app.has-bar { padding-bottom: 0; }
+  .app:has(> .tabs) { margin-left: var(--nav-w); }
+  /* Signed-out and setup screens keep one centered column. */
+  .app:not(:has(> .tabs)) { max-width: 560px; margin: 0 auto; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+
+  .top, .body { width: 100%; max-width: var(--content-w); margin-left: auto; margin-right: auto; padding-left: var(--gutter); padding-right: var(--gutter); }
+  .top { padding-top: 32px; padding-bottom: 18px; }
+  .top h1 { font-size: 36px; }
+  .top-row .back + h1 { font-size: 28px; }
+  .body { padding-bottom: 56px; gap: 18px; }
+  /* Forms and a single product read best in a narrower column. */
+  .app.narrow .top, .app.narrow .body { max-width: var(--narrow-w); }
+  .app:not(:has(> .tabs)) .top, .app:not(:has(> .tabs)) .body { max-width: none; }
+  .hello { padding: 40px var(--gutter) 8px; }
+
+  /* Sidebar navigation */
+  .tabs, .tabs.desktop-only {
+    display: flex; flex-direction: column; gap: 4px;
+    position: fixed; top: 5px; bottom: 0; left: 0; right: auto; z-index: 20;
+    width: var(--nav-w); max-width: none; margin: 0; padding: 22px 14px;
+    border-top: 0; border-right: 1px solid var(--line); background: var(--surface);
+  }
+  .tabs .nav-brand {
+    display: flex; flex: none; flex-direction: row; justify-content: flex-start;
+    align-items: center; gap: 12px; min-height: 0; padding: 0 8px 20px; margin-bottom: 10px;
+    border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none;
+    font-family: var(--display); font-size: 18px; font-weight: 700; line-height: 1.15;
+  }
+  .tabs .nav-brand img { width: 44px; height: 44px; flex: none; }
+  .tabs a:not(.nav-brand) {
+    flex: none; flex-direction: row; justify-content: flex-start; gap: 12px;
+    min-height: 48px; padding: 0 14px; border-radius: 12px; font-size: 15.5px;
+  }
+  .tabs a[aria-current="page"] { background: var(--cyan-tint); }
+
+  /* The step's buttons stay at the bottom of the window, under the form. */
+  .actionbar {
+    position: sticky; bottom: 0; left: auto; right: auto; z-index: 10;
+    width: 100%; max-width: var(--narrow-w); margin: auto auto 0;
+    padding: 14px var(--gutter) 18px; justify-content: flex-end;
+  }
+  .actionbar > * { flex: 0 1 auto; min-width: 220px; }
+
+  /* The main action of a screen sits in the header, next to its note. */
+  .top { align-items: center; }
+  .top-end { align-items: center; }
+  .top-action { display: block; }
+  .top-action .btn.small { min-height: 46px; padding: 0 20px; }
+  .mobile-only { display: none !important; }
+  .actions-top { justify-content: flex-end; }
+  .actions-top > * { flex: none; }
+
+  /* Lists use the width. */
+  .product-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
+  .product-grid .item:last-child { border-bottom: 1px solid var(--line); }
+  .sections { display: block; columns: 2; column-gap: 56px; }
+  .sections > * { break-inside: avoid; margin-bottom: 18px; }
+  .sections > .empty { column-span: all; }
+
+  /* Filter pills wrap instead of scrolling sideways. */
+  .filter-bar { top: 5px; width: 100%; max-width: var(--content-w); margin: 0 auto; padding: 2px 0 12px; }
+  .filter-strip { flex-wrap: wrap; overflow: visible; padding: 2px var(--gutter); }
+  .period-bar { margin: 6px 0 0; width: auto; }
+  .period-bar .filter-strip { padding: 2px 0; }
+
+  /* Sales dashboard */
+  .dash-row { display: grid; gap: 48px; align-items: start; }
+  .chart-row { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  .halves { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .kpi { padding: 16px 18px; }
+  .kpi b { font-size: 26px; overflow-wrap: normal; white-space: nowrap; }
+  .mc-plot { height: 220px; }
+  .mc-bar { width: clamp(12px, 40%, 24px); max-width: none; }
+
+  /* Sheets open as a dialog in the middle of the window. */
+  .sheet-backdrop { align-items: center; padding: 24px; }
+  .sheet { max-width: 560px; max-height: 88dvh; border-radius: 20px; padding: 22px 24px; }
+}
+
+/* ---------- smaller laptops: keep figures whole ---------- */
+@media (min-width: 900px) and (max-width: 1199.98px) {
+  .chart-row { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ---------- pointer devices: show what can be clicked ---------- */
+@media (hover: hover) {
+  a.item:hover .nm, button.item:hover .nm { color: var(--cyan); }
+  .chip:not(:disabled):hover { border-color: var(--ink-2); }
+  .chip[aria-pressed="true"]:hover { border-color: var(--cyan); }
+  .filter-strip .chip[aria-pressed="true"]:hover { border-color: var(--k); }
+  .btn:not(:disabled):hover { filter: brightness(0.93); }
+  .btn.ghost:not(:disabled):hover, .btn.danger:not(:disabled):hover { filter: none; background: var(--paper); }
+  .tabs a:not(.nav-brand):not([aria-current="page"]):hover { color: var(--ink); }
+  .mc-col:hover .mc-bar { background: color-mix(in srgb, var(--cyan) 70%, var(--surface)); }
+}
+@media (hover: hover) and (min-width: 900px) {
+  .tabs a:not(.nav-brand):not([aria-current="page"]):hover { background: var(--paper); }
+}
