@@ -8,7 +8,7 @@ import { AmountInput, Chip, ErrorText, Screen, Stepper, TopBar } from "@/compone
 import { peso } from "@/lib/calc";
 import { saveProduct, saveSettings, signedPhotoUrls } from "@/lib/data";
 import { dropDraft, getDraft, putDraft, type Draft, type DraftStep } from "@/lib/draft";
-import { emptyProduct, onlyPrinter } from "@/lib/recipe";
+import { emptyProduct, normalizeProduct } from "@/lib/recipe";
 import type { Library, Product } from "@/lib/types";
 
 export default function EditPage() {
@@ -22,13 +22,12 @@ export default function EditPage() {
 const MINUTE_CHIPS = [5, 10, 15, 20, 30, 45, 60];
 
 function startDraft(id: string, products: Product[], library: Library): Draft {
+  // Drafts and products from before each printed part had its own printer are brought up to date here.
   const existing = getDraft(id);
-  if (existing) return existing;
+  if (existing) return { ...existing, product: normalizeProduct(existing.product, library) };
   const saved = products.find((p) => p.id === id);
-  if (saved) return { product: structuredClone(saved), meta: { source: "edit" }, step: "parts" };
-  const blank = emptyProduct(id);
-  blank.printer_id = onlyPrinter(library);
-  return { product: blank, meta: { source: "manual" }, step: "parts" };
+  if (saved) return { product: normalizeProduct(structuredClone(saved), library), meta: { source: "edit" }, step: "parts" };
+  return { product: emptyProduct(id), meta: { source: "manual" }, step: "parts" };
 }
 
 function Editor() {
@@ -74,7 +73,7 @@ function Editor() {
   function switchToAiDraft() {
     const alt = draft.meta.aiAlternative;
     if (!alt) return;
-    setDraft({ product: { ...alt, id: p.id, photos: p.photos }, meta: { ...draft.meta, source: "ai", templateMatch: null, aiAlternative: null }, step: "parts" });
+    setDraft({ product: normalizeProduct({ ...alt, id: p.id, photos: p.photos }, library), meta: { ...draft.meta, source: "ai", templateMatch: null, aiAlternative: null }, step: "parts" });
   }
 
   if (draft.step === "parts") {

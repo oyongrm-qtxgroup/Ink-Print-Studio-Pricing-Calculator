@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useReady } from "@/components/AppProvider";
 import { Chip, Screen, TopBar } from "@/components/ui";
 import { putDraft } from "@/lib/draft";
-import { emptyProduct, fromTemplate, newKey, onlyPrinter } from "@/lib/recipe";
+import { emptyProduct, fromTemplate, newKey } from "@/lib/recipe";
 
 export default function NewProductPage() {
   return (
@@ -15,13 +15,12 @@ export default function NewProductPage() {
 }
 
 function NewProduct() {
-  const { library, products } = useReady();
+  const { products } = useReady();
   const router = useRouter();
   const templates = products.filter((p) => p.is_template);
 
   function byHand() {
     const p = emptyProduct(newKey());
-    p.printer_id = onlyPrinter(library);
     putDraft({ product: p, meta: { source: "manual" }, step: "parts" });
     router.push(`/edit/${p.id}`);
   }

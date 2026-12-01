@@ -64,6 +64,7 @@ interface PartRow {
   quantity: number | null;
   coverage: Part["coverage"];
   machine_id: string | null;
+  printer_id: string | null;
   minutes: number | null;
   ai_fields: AiField[] | null;
 }
@@ -94,6 +95,7 @@ function toProduct(r: ProductRow): Product {
         quantity: n(p.quantity),
         coverage: p.coverage ?? null,
         machine_id: p.machine_id ?? null,
+        printer_id: p.printer_id ?? null,
         minutes: n(p.minutes),
         ai_fields: p.ai_fields ?? [],
       })),
@@ -114,7 +116,8 @@ export async function saveProduct(sb: SupabaseClient, p: Product): Promise<void>
     name: p.name.trim() || "Untitled product",
     product_type: p.product_type,
     size: p.size,
-    printer_id: p.printer_id,
+    // Older versions of the app read the product's printer: give them the first printed part's.
+    printer_id: p.parts.find((x) => x.kind === "printed" && x.printer_id)?.printer_id ?? null,
     minutes_per_piece: p.minutes_per_piece,
     selling_price: p.selling_price,
     is_template: p.is_template,
@@ -134,7 +137,8 @@ export async function saveProduct(sb: SupabaseClient, p: Product): Promise<void>
       quantity: x.kind === "component" ? x.quantity : null,
       coverage: x.kind === "printed" ? x.coverage : null,
       machine_id: x.kind === "machine" ? x.machine_id : null,
-      minutes: x.kind === "machine" ? x.minutes : null,
+      printer_id: x.kind === "printed" ? x.printer_id : null,
+      minutes: x.kind === "component" ? null : x.minutes,
       ai_fields: x.ai_fields,
     })),
   };

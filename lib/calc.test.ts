@@ -18,18 +18,20 @@ import {
   type CostInput,
 } from "./calc";
 
+// The printer both printed parts are printed on, worn ₱0.80 a printed side.
+const tank = { printerId: "tank", printerLabel: "A3 tank inkjet", wearPerSide: 0.8 };
+
 // The required case from the brief: an A3 wire-bound wall calendar.
 const a3Calendar: CostInput = {
   parts: [
-    { kind: "printed", label: "Cover", sheets: 1, spoilage: 0, sides: 1, paperUnitPrice: 9.0, inkCostPerSide: 4.2 },
-    { kind: "printed", label: "Inside pages", sheets: 12, spoilage: 1, sides: 1, paperUnitPrice: 6.5, inkCostPerSide: 4.2 },
+    { kind: "printed", label: "Cover", sheets: 1, spoilage: 0, sides: 1, paperUnitPrice: 9.0, inkCostPerSide: 4.2, ...tank },
+    { kind: "printed", label: "Inside pages", sheets: 12, spoilage: 1, sides: 1, paperUnitPrice: 6.5, inkCostPerSide: 4.2, ...tank },
     { kind: "component", label: "Wire-o and hanger", quantity: 1, unitPrice: 12.0 },
     { kind: "component", label: "Backing board", quantity: 1, unitPrice: 8.0 },
     { kind: "component", label: "Sleeve", quantity: 1, unitPrice: 5.0 },
   ],
   minutesPerPiece: 12,
   hourValue: 90,
-  wearPerSide: 0.8,
   monthlyOverhead: 4800,
   hoursPerMonth: 160,
 };
@@ -55,7 +57,9 @@ describe("A3 wall calendar (required test case)", () => {
   });
 
   it("overhead 16.40 (wear 10.40 + shop 6.00)", () => {
-    expect(cost.wear.amount).toBe(10.4);
+    expect(cost.wear).toHaveLength(1);
+    expect(cost.wear[0].amount).toBe(10.4);
+    expect(cost.wearTotal).toBe(10.4);
     expect(cost.shop.amount).toBe(6);
     expect(cost.shopPerMinute).toBe(0.5);
     expect(cost.overhead).toBe(16.4);
@@ -88,7 +92,7 @@ describe("A3 wall calendar (required test case)", () => {
     expect(cost.parts[1].lines[0].detail).toBe("13 sheets × 6.50 (12 + 1 spoiled)");
     expect(cost.parts[1].lines[1].detail).toBe("12 sides × 4.20");
     expect(cost.time.detail).toBe("12 min at 90.00 per hour");
-    expect(cost.wear.detail).toBe("13 sides × 0.80");
+    expect(cost.wear[0].detail).toBe("13 sides × 0.80");
     expect(cost.shop.detail).toBe("12 min × 0.50");
   });
 });
@@ -124,12 +128,49 @@ describe("double-sided printing", () => {
   it("doubles ink and wear sides but not paper", () => {
     const cost = costBreakdown({
       ...a3Calendar,
-      parts: [{ kind: "printed", label: "Flyer", sheets: 10, spoilage: 2, sides: 2, paperUnitPrice: 2, inkCostPerSide: 1.5 }],
+      parts: [{ kind: "printed", label: "Flyer", sheets: 10, spoilage: 2, sides: 2, paperUnitPrice: 2, inkCostPerSide: 1.5, ...tank }],
     });
     expect(cost.printedSides).toBe(20);
     expect(cost.parts[0].lines[0].amount).toBe(24); // 12 sheets × 2
     expect(cost.parts[0].lines[1].amount).toBe(30); // 20 sides × 1.50
-    expect(cost.wear.amount).toBe(16); // 20 × 0.80
+    expect(cost.wearTotal).toBe(16); // 20 × 0.80
+  });
+});
+
+describe("printer wear, one line per printer", () => {
+  const photo = { printerId: "photo", printerLabel: "Epson L18050", wearPerSide: 0.5 };
+
+  it("parts on two printers each carry their own printer's wear", () => {
+    const cost = costBreakdown({
+      ...a3Calendar,
+      parts: [
+        { kind: "printed", label: "Photo pages", sheets: 12, spoilage: 0, sides: 1, paperUnitPrice: 6.5, inkCostPerSide: 4.2, ...photo },
+        { kind: "printed", label: "Insert", sheets: 1, spoilage: 0, sides: 2, paperUnitPrice: 2, inkCostPerSide: 1, ...tank },
+      ],
+    });
+    expect(cost.printedSides).toBe(14);
+    expect(cost.wear).toEqual([
+      { label: "Epson L18050", detail: "12 sides × 0.50", amount: 6 }, // 12 × 0.50
+      { label: "A3 tank inkjet", detail: "2 sides × 0.80", amount: 1.6 }, // 2 × 0.80
+    ]);
+    expect(cost.wearTotal).toBe(7.6);
+    expect(cost.overhead).toBe(13.6); // 7.60 wear + 6.00 shop
+  });
+
+  it("parts on the same printer add up into one line", () => {
+    const cost = costBreakdown(a3Calendar);
+    expect(cost.wear).toEqual([{ label: "A3 tank inkjet", detail: "13 sides × 0.80", amount: 10.4 }]);
+  });
+
+  it("a printer whose wear is spread over years has no wear line", () => {
+    const cost = costBreakdown({
+      ...a3Calendar,
+      parts: [
+        { kind: "printed", label: "Photo pages", sheets: 12, spoilage: 0, sides: 1, paperUnitPrice: 6.5, inkCostPerSide: 4.2, ...photo, wearPerSide: 0 },
+        { kind: "printed", label: "Insert", sheets: 1, spoilage: 0, sides: 1, paperUnitPrice: 2, inkCostPerSide: 1, ...tank },
+      ],
+    });
+    expect(cost.wear).toEqual([{ label: "A3 tank inkjet", detail: "1 side × 0.80", amount: 0.8 }]);
   });
 });
 
@@ -190,7 +231,8 @@ describe("machines: wear over the years and electricity", () => {
   it("adds machine wear and electricity to overhead, line by line", () => {
     const cost = costBreakdown({
       ...a3Calendar,
-      wearPerSide: 0,
+      // the printer's wear is spread over its years, so none per side
+      parts: a3Calendar.parts.map((p) => (p.kind === "printed" ? { ...p, wearPerSide: 0 } : p)),
       machineWearPerMonth: wearPerMonth(16000, 4) + wearPerMonth(3600, 3), // 333.33 + 100
       machines: [{ label: "A3 laminator", minutes: 2, watts: 400 }],
       electricityRate: 12.5,
@@ -200,7 +242,8 @@ describe("machines: wear over the years and electricity", () => {
     expect(cost.machineWear.detail).toBe("12 min × 0.0451");
     expect(cost.electricity).toEqual([{ label: "A3 laminator", detail: "2 min at 400 W", amount: 0.17 }]);
     expect(cost.electricityTotal).toBe(0.17);
-    expect(cost.wear.amount).toBe(0);
+    expect(cost.wear).toEqual([]);
+    expect(cost.wearTotal).toBe(0);
     expect(cost.overhead).toBe(6.71); // 0.54 + 0.17 + 6.00 shop
     expect(cost.totalCost).toBe(197.81); // 173.10 + 18.00 + 6.71
   });

@@ -6,10 +6,11 @@ import type { ColorMode } from "@/lib/calc";
 import { saveInkRate, saveMachineWatts, saveSettings } from "@/lib/data";
 import type { Draft } from "@/lib/draft";
 import { COVERAGE_HELP, COVERAGE_LABEL, type Coverage } from "@/lib/ink";
-import { missingFor, newMachinePart, newPart, norm, type Missing } from "@/lib/recipe";
+import { defaultPrinterFor, missingFor, newMachinePart, newPart, norm, type Missing } from "@/lib/recipe";
 import {
   CATEGORY_LABEL,
   MACHINE_KIND_LABEL,
+  otherMachinesOf,
   printersOf,
   type AiField,
   type Category,
@@ -56,6 +57,8 @@ export function PartsStep({
   const p = draft.product;
   const [adding, setAdding] = useState<{ partKey?: string; category?: Category; kind: "printed" | "component" } | null>(null);
   const [addingMachine, setAddingMachine] = useState(false);
+  /** The printed part a new printer is being added for. */
+  const [addingPrinterFor, setAddingPrinterFor] = useState<string | null>(null);
   const gaps = partsGaps(p, library);
   const papers = library.materials.filter((m) => m.category === "paper");
   const others = library.materials.filter((m) => m.category !== "paper");
@@ -63,9 +66,7 @@ export function PartsStep({
   const components = p.parts.filter((x) => x.kind === "component");
   const machineParts = p.parts.filter((x) => x.kind === "machine");
   const printers = printersOf(library);
-  const printer = printers.find((x) => x.id === p.printer_id);
-  // Coverage matters when the ink is worked out from the bottles.
-  const showCoverage = printer ? printer.ink_mode === "bottles" : printers.some((x) => x.ink_mode === "bottles");
+  const otherMachines = otherMachinesOf(library);
   const missingOf = (i: number, t: Missing["type"]) => gaps.some((g) => g.type === t && "part" in g && g.part === i);
   const idx = (part: Part) => p.parts.findIndex((x) => x.key === part.key);
 
@@ -253,6 +254,22 @@ export function PartsStep({
             ))}
           </div>
         );
+        const printer = printers.find((x) => x.id === part.printer_id);
+        // Coverage matters when this part's ink is worked out from its printer's bottles.
+        const showCoverage = printer ? printer.ink_mode === "bottles" : printers.some((x) => x.ink_mode === "bottles");
+        const printerChips = (
+          <div className="chips">
+            {printers.map((pr) => (
+              <Chip key={pr.id} on={part.printer_id === pr.id} onClick={() => setPart(part.key, { printer_id: pr.id })}>
+                {pr.name}
+              </Chip>
+            ))}
+            <Chip add onClick={() => setAddingPrinterFor(part.key)}>
+              + New printer
+            </Chip>
+          </div>
+        );
+        const askTime = missingOf(i, "part_print_minutes");
         return (
           <section key={part.key} className="part" aria-label={part.label || "Printed part"} data-testid="printed-part">
             <div className="part-head">
@@ -302,6 +319,10 @@ export function PartsStep({
               <span className="label">{missingOf(i, "part_color") ? "Color · pick one" : "Color"}</span>
               {colorChips}
             </div>
+            <div className={missingOf(i, "part_printer") ? "ask" : "field"} data-testid="part-printer">
+              <span className="label">{missingOf(i, "part_printer") ? "Printer · pick one" : "Printer"}</span>
+              {printerChips}
+            </div>
             {showCoverage && (
               <div className={missingOf(i, "part_coverage") ? "ask" : "field"} data-testid="coverage">
                 <span className="label">{missingOf(i, "part_coverage") ? "Ink on the page · pick one" : "Ink on the page"}</span>
@@ -309,6 +330,27 @@ export function PartsStep({
                 {part.coverage && <span className="help">{COVERAGE_HELP[part.coverage]}</span>}
               </div>
             )}
+            <div className={askTime ? "ask" : "field"} data-testid="print-time">
+              <span className="label">{askTime ? "Printing time for one piece?" : "Printing time for one piece"}</span>
+              <Stepper
+                label={`${part.label || "Printed part"} printing minutes`}
+                unit="min"
+                value={part.minutes}
+                min={0}
+                onChange={(v) => setPart(part.key, { minutes: v })}
+              />
+              <div className="chips">
+                {MINUTE_CHIPS.map((n) => (
+                  <Chip key={n} on={part.minutes === n} onClick={() => setPart(part.key, { minutes: n })}>
+                    {n} min
+                  </Chip>
+                ))}
+              </div>
+              <span className="help">
+                How long the printer runs for this part of one piece, for its electricity
+                {printer?.watts != null ? ` · ${printer.name}, ${printer.watts} W` : ""}
+              </span>
+            </div>
           </section>
         );
       })}
@@ -394,36 +436,29 @@ export function PartsStep({
       <button
         type="button"
         className="btn ghost small"
-        onClick={() => addPart({ ...newPart("printed", printed.length === 0 ? "Printed sheet" : "Another printed part"), sides: 1, color_mode: "color" })}
+        onClick={() =>
+          addPart({
+            ...newPart("printed", printed.length === 0 ? "Printed sheet" : "Another printed part"),
+            sides: 1,
+            color_mode: "color",
+            printer_id: defaultPrinterFor(p, library),
+          })
+        }
       >
         + Add a printed part
       </button>
 
-      {/* ---------- printer ---------- */}
-      {printed.length > 0 && (
-        <section className={gaps.some((g) => g.type === "printer") ? "ask" : "part"} aria-label="Printer">
-          <span className="label">{gaps.some((g) => g.type === "printer") ? "Printer · pick one" : "Printer"}</span>
-          <div className="chips">
-            {printers.map((pr) => (
-              <Chip key={pr.id} on={p.printer_id === pr.id} onClick={() => update((x) => ({ ...x, printer_id: pr.id }))}>
-                {pr.name}
-              </Chip>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* ---------- machines ---------- */}
-      <section className="part" aria-label="Machines used">
+      {/* ---------- other machines (printers are chosen on each printed part) ---------- */}
+      <section className="part" aria-label="Other machines used">
         <div className="part-head">
-          <span className="label">Machines used</span>
+          <span className="label">Other machines used</span>
         </div>
         <p className="help">
-          Tap each machine this product runs on, then how many minutes it runs for one piece. Its electricity is worked out from its power
-          and your rate. Wear is already shared across your working hours.
+          Tap each laminator, cutter, heat press or other machine this product runs on, then how many minutes it runs for one piece. Its
+          electricity is worked out from its power and your rate. Printers are chosen on each printed part above.
         </p>
         <div className="chips">
-          {library.machines.map((m) => {
+          {otherMachines.map((m) => {
             const used = machineParts.find((x) => x.machine_id === m.id);
             return (
               <Chip
@@ -518,12 +553,27 @@ export function PartsStep({
       {addingMachine && (
         <Sheet title="New machine" onClose={() => setAddingMachine(false)}>
           <MachineForm
+            noPrinter
             submitLabel="Save to machines"
             onSaved={async (m) => {
               await reload();
-              if (m.kind === "printer" && !p.printer_id && printed.length > 0) update((x) => ({ ...x, printer_id: m.id }));
-              else addPart(newMachinePart(m));
+              addPart(newMachinePart(m));
               setAddingMachine(false);
+            }}
+          />
+        </Sheet>
+      )}
+
+      {addingPrinterFor && (
+        <Sheet title="New printer" onClose={() => setAddingPrinterFor(null)}>
+          <MachineForm
+            fixedKind="printer"
+            submitLabel="Save to machines"
+            suggestSize={p.size}
+            onSaved={async (m) => {
+              await reload();
+              setPart(addingPrinterFor, { printer_id: m.id });
+              setAddingPrinterFor(null);
             }}
           />
         </Sheet>
@@ -541,7 +591,8 @@ export function PartsStep({
             onSaved={async (m) => {
               await reload();
               if (adding.partKey) setPart(adding.partKey, { material_id: m.id, ...(adding.kind === "component" ? { label: m.name } : {}) }, ["material_id"]);
-              else if (m.category === "paper") addPart({ ...newPart("printed", "Printed sheet"), material_id: m.id, sides: 1, color_mode: "color" });
+              else if (m.category === "paper")
+                addPart({ ...newPart("printed", "Printed sheet"), material_id: m.id, sides: 1, color_mode: "color", printer_id: defaultPrinterFor(p, library) });
               else addPart({ ...newPart("component", m.name), material_id: m.id, quantity: 1 });
               setAdding(null);
             }}

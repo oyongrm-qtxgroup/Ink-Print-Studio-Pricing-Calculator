@@ -317,6 +317,7 @@ export function MachineForm({
   initialRates = [],
   initialInks = [],
   fixedKind,
+  noPrinter,
   suggestSize,
   onSaved,
   submitLabel = "Save machine",
@@ -325,13 +326,15 @@ export function MachineForm({
   initialRates?: InkRate[];
   initialInks?: Ink[];
   fixedKind?: MachineKind;
+  /** Leave out the Printer kind: printers are added on a printed part instead. */
+  noPrinter?: boolean;
   suggestSize?: string | null;
   onSaved: (m: Machine) => void;
   submitLabel?: string;
 }) {
   const { sb, library } = useApp();
   const settings = library?.settings;
-  const [kind, setKind] = useState<MachineKind>(fixedKind ?? initial?.kind ?? "printer");
+  const [kind, setKind] = useState<MachineKind>(fixedKind ?? initial?.kind ?? (noPrinter ? "laminator" : "printer"));
   const [name, setName] = useState(initial?.name ?? "");
   const isPrinter = kind === "printer";
   const legacyLifetime = initial?.wear_mode === "lifetime";
@@ -433,7 +436,7 @@ export function MachineForm({
         <div className="field">
           <span className="label">Kind of machine</span>
           <div className="chips">
-            {KIND_ORDER.map((k) => (
+            {KIND_ORDER.filter((k) => !(noPrinter && k === "printer")).map((k) => (
               <Chip key={k} on={kind === k} onClick={() => setKind(k)} disabled={!!initial?.id && (k === "printer") !== (initial.kind === "printer")}>
                 {MACHINE_KIND_LABEL[k]}
               </Chip>

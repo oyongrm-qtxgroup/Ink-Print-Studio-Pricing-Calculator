@@ -32,6 +32,13 @@ label). A printer also has its inks: 4, 5, 6 or more bottles, each with its
 price and size in ml. Nobody has to guess how many pages a printer or a bottle
 will do.
 
+**Which machines a product uses.** Each printed part picks the printer it is
+printed on and how many minutes that printer runs for one piece, so one product
+can print its photo pages on one printer and an insert on another. The other
+machines (laminator, cutter, heat press and so on) are tapped under **Other
+machines used**, each with its minutes. A printer is chosen in one place only,
+so its power is counted once.
+
 ## How the money is worked out
 
 ```
@@ -39,9 +46,11 @@ materials = for each printed part: (sheets + spoiled sheets) × paper price per 
                                    + printed sides × ink cost per side
           + for each other part:   quantity × price per piece
 time      = minutes per piece × hour value ÷ 60
-overhead  = printed sides × printer wear per side        (only printers set up per side)
+overhead  = for each printer: its printed sides × its wear per side  (only printers set up per side)
           + minutes per piece × machine wear per minute
-          + for each machine used: watts ÷ 1000 × minutes ÷ 60 × rate per kWh
+          + for each printer and machine used:
+              watts ÷ 1000 × minutes ÷ 60 × rate per kWh
+              (a printer's minutes are its printed parts' printing times added up)
           + minutes per piece × (monthly overhead ÷ (hours per month × 60))
 profit    = selling price − materials − time − overhead
 margin    = profit ÷ selling price       (30% and up good, 15–30 warning, under 15 bad)

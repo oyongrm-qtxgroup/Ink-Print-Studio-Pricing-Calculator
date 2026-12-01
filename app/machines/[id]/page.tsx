@@ -5,7 +5,7 @@ import { useReady } from "@/components/AppProvider";
 import { MachineForm } from "@/components/forms";
 import { ErrorText, Screen, TopBar } from "@/components/ui";
 import { deleteMachine } from "@/lib/data";
-import { inksOf } from "@/lib/recipe";
+import { inksOf, normalizeProduct } from "@/lib/recipe";
 import { MACHINE_KIND_LABEL, type MachineKind } from "@/lib/types";
 
 export default function MachineEditPage() {
@@ -26,8 +26,10 @@ function MachineEdit() {
   const existing = id === "new" ? undefined : library.machines.find((m) => m.id === id);
   const rates = existing ? library.inkRates.filter((r) => r.printer_id === existing.id) : [];
   const inks = existing ? inksOf(library, existing.id) : [];
-  const printsFor = existing ? products.filter((p) => p.printer_id === existing.id) : [];
-  const usedBy = existing ? products.filter((p) => p.parts.some((x) => x.kind === "machine" && x.machine_id === existing.id)) : [];
+  // Products as they are priced today: each printed part on its own printer.
+  const current = existing ? products.map((p) => normalizeProduct(p, library)) : [];
+  const printsFor = existing ? current.filter((p) => p.parts.some((x) => x.kind === "printed" && x.printer_id === existing.id)) : [];
+  const usedBy = existing ? current.filter((p) => p.parts.some((x) => x.kind === "machine" && x.machine_id === existing.id)) : [];
   const [error, setError] = useState<string | null>(null);
 
   if (id !== "new" && !existing) {

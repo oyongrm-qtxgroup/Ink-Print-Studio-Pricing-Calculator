@@ -103,6 +103,8 @@ export function buildDraft(
     sizeOptions = d.size_options;
   }
 
+  // With one printer, every printed part is printed on it.
+  const printer = onlyPrinter(lib);
   const parts: Part[] = d.parts.map((mp) => {
     const candidates = mp.candidate_items.filter((n) => byName.has(norm(n)));
     const pick = candidates.length === 1 && mp.confidence !== "low" ? byName.get(norm(candidates[0])) : undefined;
@@ -125,6 +127,7 @@ export function buildDraft(
         quantity: null,
         coverage: mp.coverage ?? null,
         machine_id: null,
+        printer_id: printer,
         minutes: null,
         ai_fields: fields,
         candidates,
@@ -143,6 +146,7 @@ export function buildDraft(
       quantity: mp.quantity ?? 1,
       coverage: null,
       machine_id: null,
+      printer_id: null,
       minutes: null,
       ai_fields: fields,
       candidates,
@@ -154,7 +158,7 @@ export function buildDraft(
     name: d.product_name,
     product_type: d.product_type || null,
     size,
-    printer_id: onlyPrinter(lib) && parts.some((p) => p.kind === "printed") ? onlyPrinter(lib)! : null,
+    printer_id: parts.some((p) => p.kind === "printed") ? printer : null,
     minutes_per_piece: null,
     selling_price: null,
     is_template: false,
@@ -193,7 +197,7 @@ export function manualDraftWithPhotos(lib: Library, productId: string, photos: s
       name: "",
       product_type: null,
       size: null,
-      printer_id: onlyPrinter(lib),
+      printer_id: null,
       minutes_per_piece: null,
       selling_price: null,
       is_template: false,

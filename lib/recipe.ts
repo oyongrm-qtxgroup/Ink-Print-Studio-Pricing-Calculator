@@ -27,9 +27,12 @@ export type Missing =
   | { type: "part_color"; part: number }
   | { type: "part_quantity"; part: number }
   | { type: "part_coverage"; part: number }
+  /** A printed part with no printer chosen. */
+  | { type: "part_printer"; part: number }
+  /** A printed part with no printing time for one piece. */
+  | { type: "part_print_minutes"; part: number }
   | { type: "part_machine"; part: number }
   | { type: "part_minutes"; part: number }
-  | { type: "printer" }
   | { type: "ink_rate"; printerId: string; paperSize: string; colorMode: ColorMode; parts: number[] }
   | { type: "printer_inks"; printerId: string }
   | { type: "paper_area"; materialId: string; paperSize: string; parts: number[] }
@@ -75,6 +78,57 @@ export function onlyPrinter(lib: Pick<Library, "machines">): string | null {
   return printers.length === 1 ? printers[0].id : null;
 }
 
+function isPrinter(lib: Pick<Library, "machines">, id: string | null | undefined): id is string {
+  return !!id && lib.machines.some((m) => m.id === id && m.kind === "printer");
+}
+
+/** The printer a new printed part starts on: the last printed part's, else her only printer. */
+export function defaultPrinterFor(product: Pick<Product, "parts">, lib: Pick<Library, "machines">): string | null {
+  const last = [...product.parts].reverse().find((p) => p.kind === "printed" && isPrinter(lib, p.printer_id));
+  return last?.printer_id ?? onlyPrinter(lib);
+}
+
+/**
+ * Brings a product saved or drafted before each printed part had its own printer
+ * up to date. Runs every time a product is priced or opened, and changes nothing
+ * on a product that is already up to date.
+ *
+ * - When no printed part has a printer yet, they all take the product's printer.
+ * - A machine part on a printer becomes printing time: it goes to the first printed
+ *   part on that printer, or else the first printed part with no printer, which then
+ *   takes that printer. Its minutes fill that part's printing time when not set yet.
+ *   The machine part is removed, so a printer is only ever chosen on printed parts.
+ *
+ * The database migration 20261201060000_printer_per_part applies the same rules.
+ */
+export function normalizeProduct(product: Product, lib: Pick<Library, "machines">): Product {
+  let changed = false;
+  let parts = product.parts.map((p) => {
+    if (p.printer_id === undefined) {
+      changed = true;
+      return { ...p, printer_id: null };
+    }
+    return p;
+  });
+
+  const printed = parts.filter((p) => p.kind === "printed");
+  if (printed.length > 0 && printed.every((p) => p.printer_id == null) && isPrinter(lib, product.printer_id)) {
+    changed = true;
+    parts = parts.map((p) => (p.kind === "printed" ? { ...p, printer_id: product.printer_id } : p));
+  }
+
+  for (const stray of parts.filter((p) => p.kind === "machine" && isPrinter(lib, p.machine_id))) {
+    changed = true;
+    const printedNow = parts.filter((p) => p.kind === "printed");
+    const target = printedNow.find((p) => p.printer_id === stray.machine_id) ?? printedNow.find((p) => p.printer_id == null);
+    parts = parts
+      .filter((p) => p.key !== stray.key)
+      .map((p) => (target && p.key === target.key ? { ...p, printer_id: stray.machine_id, minutes: p.minutes ?? stray.minutes } : p));
+  }
+
+  return changed ? { ...product, parts } : product;
+}
+
 export function inksOf(lib: Pick<Library, "inks">, printerId: string): Ink[] {
   return lib.inks.filter((i) => i.printer_id === printerId).sort((a, b) => a.position - b.position);
 }
@@ -105,7 +159,8 @@ export function missingFor(product: Product, lib: Library): Missing[] {
   return resolve(product, lib).missing;
 }
 
-function resolve(product: Product, lib: Library): { input: CostInput | null; missing: Missing[] } {
+function resolve(raw: Product, lib: Library): { input: CostInput | null; missing: Missing[] } {
+  const product = normalizeProduct(raw, lib);
   const missing: Missing[] = [];
   const s = lib.settings;
   if (s?.hour_value == null) missing.push({ type: "hour_value" });
@@ -113,39 +168,40 @@ function resolve(product: Product, lib: Library): { input: CostInput | null; mis
 
   const byId = new Map(lib.materials.map((m) => [m.id, m]));
   const machineById = new Map(lib.machines.map((m) => [m.id, m]));
-  const printer = product.printer_id ? lib.machines.find((p) => p.id === product.printer_id && p.kind === "printer") : undefined;
-  const hasPrinted = product.parts.some(partIsPrinted);
+  const printerById = new Map(printersOf(lib).map((m) => [m.id, m]));
   if (product.parts.length === 0) missing.push({ type: "no_parts" });
-  if (hasPrinted && !printer) missing.push({ type: "printer" });
 
   const inkGaps = new Map<string, Extract<Missing, { type: "ink_rate" }>>();
   const areaGaps = new Map<string, Extract<Missing, { type: "paper_area" }>>();
   const wattGaps = new Map<string, Extract<Missing, { type: "machine_watts" }>>();
-  let noInks = false;
+  const noInks = new Set<string>();
   let needsRate = false;
   const parts: PartCost[] = [];
-  const machines: MachineUse[] = [];
+  // Minutes on each machine for one piece, printers included, so each machine has one electricity line.
+  const used = new Map<string, { machine: Machine; minutes: number }>();
 
-  const printerInks = printer?.ink_mode === "bottles" ? inksOf(lib, printer.id) : [];
-  if (hasPrinted && printer?.ink_mode === "bottles" && printerInks.length === 0) noInks = true;
+  /** A machine (or printer) runs for these minutes for one piece of part i. */
+  const runs = (machine: Machine, minutes: number | null, i: number) => {
+    if (machine.watts == null) {
+      const gap = wattGaps.get(machine.id) ?? { type: "machine_watts" as const, machineId: machine.id, parts: [] };
+      gap.parts.push(i);
+      wattGaps.set(machine.id, gap);
+    } else if (Number(machine.watts) > 0 && s?.electricity_rate == null) {
+      needsRate = true;
+    }
+    if (machine.watts != null && minutes != null) {
+      const u = used.get(machine.id) ?? { machine, minutes: 0 };
+      u.minutes += Number(minutes);
+      used.set(machine.id, u);
+    }
+  };
 
   product.parts.forEach((part, i) => {
     if (part.kind === "machine") {
       const machine = part.machine_id ? machineById.get(part.machine_id) : undefined;
       if (!machine) missing.push({ type: "part_machine", part: i });
       if (part.minutes == null) missing.push({ type: "part_minutes", part: i });
-      if (machine) {
-        if (machine.watts == null) {
-          const gap = wattGaps.get(machine.id) ?? { type: "machine_watts" as const, machineId: machine.id, parts: [] };
-          gap.parts.push(i);
-          wattGaps.set(machine.id, gap);
-        } else if (Number(machine.watts) > 0 && s?.electricity_rate == null) {
-          needsRate = true;
-        }
-        if (machine.watts != null && part.minutes != null) {
-          machines.push({ label: machine.name, minutes: Number(part.minutes), watts: Number(machine.watts) });
-        }
-      }
+      if (machine) runs(machine, part.minutes, i);
       return;
     }
 
@@ -156,9 +212,16 @@ function resolve(product: Product, lib: Library): { input: CostInput | null; mis
       if (part.sheets == null) missing.push({ type: "part_sheets", part: i });
       if (part.sides == null) missing.push({ type: "part_sides", part: i });
       if (part.color_mode == null) missing.push({ type: "part_color", part: i });
+      const printer = part.printer_id ? printerById.get(part.printer_id) : undefined;
+      if (!printer) missing.push({ type: "part_printer", part: i });
+      if (part.minutes == null) missing.push({ type: "part_print_minutes", part: i });
+      if (printer) runs(printer, part.minutes, i);
+
       let inkCost: number | undefined;
       let inkNote: string | undefined;
       if (printer?.ink_mode === "bottles") {
+        const printerInks = inksOf(lib, printer.id);
+        if (printerInks.length === 0) noInks.add(printer.id);
         if (part.coverage == null) missing.push({ type: "part_coverage", part: i });
         const area = material?.paper_size ? sheetAreaInA4(material.paper_size) : null;
         if (material?.paper_size && area === null) {
@@ -187,7 +250,7 @@ function resolve(product: Product, lib: Library): { input: CostInput | null; mis
           inkGaps.set(k, gap);
         }
       }
-      if (material && part.sheets != null && part.sides != null && inkCost !== undefined) {
+      if (printer && material && part.sheets != null && part.sides != null && inkCost !== undefined) {
         parts.push({
           kind: "printed",
           label: part.label,
@@ -197,6 +260,9 @@ function resolve(product: Product, lib: Library): { input: CostInput | null; mis
           paperUnitPrice: materialUnitPrice(material),
           inkCostPerSide: inkCost,
           ...(inkNote ? { inkNote } : {}),
+          printerId: printer.id,
+          printerLabel: printer.name,
+          wearPerSide: printerWear(printer),
         });
       }
     } else {
@@ -208,7 +274,7 @@ function resolve(product: Product, lib: Library): { input: CostInput | null; mis
   });
 
   missing.push(...inkGaps.values());
-  if (noInks && printer) missing.push({ type: "printer_inks", printerId: printer.id });
+  for (const printerId of noInks) missing.push({ type: "printer_inks", printerId });
   missing.push(...areaGaps.values());
   missing.push(...wattGaps.values());
   if (needsRate) missing.push({ type: "electricity_rate" });
@@ -218,12 +284,17 @@ function resolve(product: Product, lib: Library): { input: CostInput | null; mis
   const costBlocking = missing.filter((m) => m.type !== "price");
   if (costBlocking.length > 0) return { input: null, missing };
 
+  const machines: MachineUse[] = [...used.values()].map((u) => ({
+    label: u.machine.name,
+    minutes: u.minutes,
+    watts: Number(u.machine.watts),
+  }));
+
   return {
     input: {
       parts,
       minutesPerPiece: Number(product.minutes_per_piece),
       hourValue: Number(s!.hour_value),
-      wearPerSide: printer && hasPrinted ? printerWear(printer) : 0,
       monthlyOverhead: Number(s!.monthly_overhead),
       hoursPerMonth: Number(s!.hours_per_month),
       machineWearPerMonth: machinesWearPerMonth(lib),
@@ -292,6 +363,7 @@ export function newPart(kind: Part["kind"], label: string): Part {
     quantity: kind === "component" ? 1 : null,
     coverage: null,
     machine_id: null,
+    printer_id: null,
     minutes: null,
     ai_fields: [],
   };

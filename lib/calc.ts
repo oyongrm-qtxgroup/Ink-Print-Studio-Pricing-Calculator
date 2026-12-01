@@ -19,6 +19,11 @@ export interface PrintedPartCost {
   inkCostPerSide: number;
   /** How the ink price was worked out, e.g. "half pictures, A3". */
   inkNote?: string;
+  /** The printer this part is printed on, for its wear per printed side. */
+  printerId?: string;
+  printerLabel?: string;
+  /** Wear per printed side of that printer (0 when its wear is spread over years). */
+  wearPerSide?: number;
 }
 
 export interface ComponentPartCost {
@@ -41,8 +46,6 @@ export interface CostInput {
   parts: PartCost[];
   minutesPerPiece: number;
   hourValue: number;
-  /** Wear per printed side, for a printer whose wear is set per side. */
-  wearPerSide: number;
   monthlyOverhead: number;
   hoursPerMonth: number;
   /** Wear a month of every machine spread over its years of use, added up. */
@@ -72,8 +75,9 @@ export interface CostBreakdown {
   materials: number;
   printedSides: number;
   time: Line;
-  /** Wear per printed side (printers whose wear is set per side). */
-  wear: Line;
+  /** Wear per printed side, one line per printer whose wear is set per side. */
+  wear: Line[];
+  wearTotal: number;
   /** Machines worn down over the years, shared across working minutes. */
   machineWear: Line;
   /** One line per machine the product runs on. */
@@ -182,11 +186,18 @@ function plural(n: number, one: string, many: string): string {
 export function costBreakdown(input: CostInput): CostBreakdown {
   let printedSides = 0;
 
+  // Printed sides per printer, in the order the printers first appear.
+  const byPrinter = new Map<string, { label: string; sides: number; wearPerSide: number }>();
+
   const parts: PartBreakdown[] = input.parts.map((part) => {
     if (part.kind === "printed") {
       const paperSheets = part.sheets + part.spoilage;
       const sides = part.sheets * part.sides;
       printedSides += sides;
+      const key = part.printerId ?? "";
+      const pr = byPrinter.get(key) ?? { label: part.printerLabel ?? "Printer", sides: 0, wearPerSide: part.wearPerSide ?? 0 };
+      pr.sides += sides;
+      byPrinter.set(key, pr);
       const spoiledNote = part.spoilage > 0 ? ` (${qty(part.sheets)} + ${qty(part.spoilage)} spoiled)` : "";
       const inkNote = part.inkNote ? ` (${part.inkNote})` : "";
       const lines: Line[] = [
@@ -219,11 +230,14 @@ export function costBreakdown(input: CostInput): CostBreakdown {
     detail: `${qty(input.minutesPerPiece)} min at ${rate(input.hourValue)} per hour`,
     amount: round2((input.minutesPerPiece * input.hourValue) / 60),
   };
-  const wear: Line = {
-    label: "Printer wear",
-    detail: `${qty(printedSides)} ${plural(printedSides, "side", "sides")} × ${rate(input.wearPerSide)}`,
-    amount: round2(printedSides * input.wearPerSide),
-  };
+  const wear: Line[] = [...byPrinter.values()]
+    .filter((pr) => pr.wearPerSide > 0)
+    .map((pr) => ({
+      label: pr.label,
+      detail: `${qty(pr.sides)} ${plural(pr.sides, "side", "sides")} × ${rate(pr.wearPerSide)}`,
+      amount: round2(pr.sides * pr.wearPerSide),
+    }));
+  const wearTotal = sumMoney(wear.map((l) => l.amount));
   const machineWearPerMinute = shopOverheadPerMinute(input.machineWearPerMonth ?? 0, input.hoursPerMonth);
   const machineWear: Line = {
     label: "Machine wear",
@@ -242,7 +256,7 @@ export function costBreakdown(input: CostInput): CostBreakdown {
     detail: `${qty(input.minutesPerPiece)} min × ${rate(shopPerMinute)}`,
     amount: round2(input.minutesPerPiece * shopPerMinute),
   };
-  const overhead = sumMoney([wear.amount, machineWear.amount, electricityTotal, shop.amount]);
+  const overhead = sumMoney([wearTotal, machineWear.amount, electricityTotal, shop.amount]);
   const totalCost = sumMoney([materials, time.amount, overhead]);
 
   return {
@@ -251,6 +265,7 @@ export function costBreakdown(input: CostInput): CostBreakdown {
     printedSides,
     time,
     wear,
+    wearTotal,
     machineWear,
     electricity,
     electricityTotal,

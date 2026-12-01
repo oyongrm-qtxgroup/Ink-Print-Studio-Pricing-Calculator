@@ -98,8 +98,11 @@ export interface Part {
   quantity: number | null;
   /** Printed parts: how much of the sheet is covered in ink. */
   coverage: Coverage | null;
-  /** Machine parts: which machine, and how many minutes it runs for one piece. */
+  /** Machine parts: which machine (never a printer). */
   machine_id: string | null;
+  /** Printed parts: the printer this part is printed on. */
+  printer_id: string | null;
+  /** Minutes for one piece: how long the machine runs, or for a printed part how long its printer prints. */
   minutes: number | null;
   ai_fields: AiField[];
   /** AI suggestions for the material, best first (only names already in the library). */
@@ -111,6 +114,7 @@ export interface Product {
   name: string;
   product_type: string | null;
   size: string | null;
+  /** Kept for older versions of the app: the first printed part's printer. Each printed part has its own. */
   printer_id: string | null;
   minutes_per_piece: number | null;
   selling_price: number | null;
@@ -145,6 +149,11 @@ export const MACHINE_KIND_LABEL: Record<MachineKind, string> = {
 /** Printers only, for printed parts. */
 export function printersOf(lib: Pick<Library, "machines">): Machine[] {
   return lib.machines.filter((m) => m.kind === "printer");
+}
+
+/** Every machine but the printers: a printer is chosen on each printed part instead. */
+export function otherMachinesOf(lib: Pick<Library, "machines">): Machine[] {
+  return lib.machines.filter((m) => m.kind !== "printer");
 }
 
 export const CATEGORY_LABEL: Record<Category, string> = {

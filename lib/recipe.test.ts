@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { percent } from "./calc";
-import { costProduct, emptyProduct, fromTemplate, machinesWearPerMonth, missingFor, newMachinePart } from "./recipe";
-import type { Library, Machine, Part, Product } from "./types";
+import {
+  costProduct,
+  defaultPrinterFor,
+  emptyProduct,
+  fromTemplate,
+  machinesWearPerMonth,
+  missingFor,
+  newMachinePart,
+  normalizeProduct,
+} from "./recipe";
+import { otherMachinesOf, type Library, type Machine, type Part, type Product } from "./types";
 
 // The same A3 calendar, but entered the way she would: by pack prices.
 const lib: Library = {
@@ -32,7 +41,8 @@ const lib: Library = {
       printer_price: 16000,
       lifetime_pages: 20000,
       years: null,
-      watts: null,
+      // The brief's reference case counts no electricity: a printer with no power use.
+      watts: 0,
       ink_mode: "per_side",
     },
   ],
@@ -52,6 +62,7 @@ const part = (p: Partial<Part>): Part => ({
   quantity: null,
   coverage: null,
   machine_id: null,
+  printer_id: null,
   minutes: null,
   ai_fields: [],
   ...p,
@@ -67,8 +78,9 @@ const calendar: Product = {
   selling_price: 350,
   order_pieces: 20,
   parts: [
-    part({ label: "Cover", material_id: "cover", sheets: 1, sides: 1, color_mode: "color" }),
-    part({ label: "Inside pages", material_id: "gloss", sheets: 12, spoilage: 1, sides: 1, color_mode: "color" }),
+    // printed on the tank printer: 1 minute for the cover, 4 for the inside pages
+    part({ label: "Cover", material_id: "cover", sheets: 1, sides: 1, color_mode: "color", printer_id: "tank", minutes: 1 }),
+    part({ label: "Inside pages", material_id: "gloss", sheets: 12, spoilage: 1, sides: 1, color_mode: "color", printer_id: "tank", minutes: 4 }),
     part({ kind: "component", label: "Wire-o and hanger", material_id: "wire", quantity: 1 }),
     part({ kind: "component", label: "Backing board", material_id: "board", quantity: 1 }),
     part({ kind: "component", label: "Sleeve", material_id: "sleeve", quantity: 1 }),
@@ -113,11 +125,12 @@ describe("missing values are reported, never guessed", () => {
     };
     const types = missingFor(draft, lib).map((m) => m.type);
     expect(types).toEqual([
-      "printer",
       "part_material",
       "part_sheets",
       "part_sides",
       "part_color",
+      "part_printer",
+      "part_print_minutes",
       "part_material",
       "minutes",
       "price",
@@ -222,15 +235,20 @@ describe("printer with ink bottles, machines and electricity", () => {
     expect(cost!.materials).toBe(185.53); // 9.00 + 9.58 + 84.50 + 57.45 + 25.00
   });
 
-  it("spreads every machine's wear over working minutes, and counts the laminator's power", () => {
+  it("spreads every machine's wear over working minutes, and counts the printer's and laminator's power", () => {
     const { cost, result } = costProduct(bottleCalendar, bottleLib);
     expect(machinesWearPerMonth(bottleLib)).toBeCloseTo(430.5556, 4); // 16000/48 + 3500/36
-    expect(cost!.wear.amount).toBe(0); // no wear per side
+    expect(cost!.wear).toEqual([]); // no wear per side
     expect(cost!.machineWear.amount).toBe(0.54); // 430.56 ÷ 9,600 min × 12 min
-    expect(cost!.electricity).toEqual([{ label: "A3 laminator", detail: "2 min at 400 W", amount: 0.16 }]);
-    expect(cost!.overhead).toBe(6.7);
-    expect(cost!.totalCost).toBe(210.23);
-    expect(result!.profit).toBe(139.77);
+    expect(cost!.electricity).toEqual([
+      // both printed parts are on the tank: 1 + 4 min, one line. 0.018 kW × 5/60 h × ₱12 = ₱0.018
+      { label: "A3 tank inkjet", detail: "5 min at 18 W", amount: 0.02 },
+      // 0.4 kW × 2/60 h × ₱12 = ₱0.16
+      { label: "A3 laminator", detail: "2 min at 400 W", amount: 0.16 },
+    ]);
+    expect(cost!.overhead).toBe(6.72); // 0.54 + 0.02 + 0.16 + 6.00 shop
+    expect(cost!.totalCost).toBe(210.25); // 185.53 + 18.00 + 6.72
+    expect(result!.profit).toBe(139.75);
   });
 
   it("black and white uses the black bottle", () => {
@@ -251,11 +269,14 @@ describe("printer with ink bottles, machines and electricity", () => {
     expect(missingFor(calendar, lib)).toEqual([]);
   });
 
-  it("asks for the electricity rate once, only when a machine with power is used", () => {
+  it("asks for the electricity rate once, only when a machine or printer with power is used", () => {
     const noRate = { ...bottleLib, settings: { ...bottleLib.settings!, electricity_rate: null } };
     expect(missingFor(bottleCalendar, noRate)).toEqual([{ type: "electricity_rate" }]);
     const noMachines = { ...bottleCalendar, parts: bottleCalendar.parts.filter((p) => p.kind !== "machine") };
-    expect(missingFor(noMachines, noRate)).toEqual([]);
+    // the printer still draws power
+    expect(missingFor(noMachines, noRate)).toEqual([{ type: "electricity_rate" }]);
+    const unpluggedPrinter = { ...noRate, machines: [{ ...tank, watts: 0 }, laminator] };
+    expect(missingFor(noMachines, unpluggedPrinter)).toEqual([]);
   });
 
   it("asks for a machine's power and the minutes it runs", () => {
@@ -271,11 +292,11 @@ describe("printer with ink bottles, machines and electricity", () => {
     const unplugged = {
       ...bottleLib,
       settings: { ...bottleLib.settings!, electricity_rate: null },
-      machines: [tank, { ...laminator, watts: 0 }],
+      machines: [{ ...tank, watts: 0 }, { ...laminator, watts: 0 }],
     };
     const { cost, missing } = costProduct(bottleCalendar, unplugged);
     expect(missing).toEqual([]);
-    expect(cost!.electricity[0].amount).toBe(0);
+    expect(cost!.electricity.map((l) => l.amount)).toEqual([0, 0]);
   });
 
   it("asks for ink bottles when a bottle printer has none", () => {
@@ -289,8 +310,211 @@ describe("printer with ink bottles, machines and electricity", () => {
   });
 
   it("a laminator cannot be the printer, and a deleted machine is asked again", () => {
-    expect(missingFor({ ...bottleCalendar, printer_id: "lam" }, bottleLib).map((m) => m.type)).toEqual(["printer"]);
+    const onLaminator = { ...bottleCalendar, parts: bottleCalendar.parts.map((p) => (p.kind === "printed" ? { ...p, printer_id: "lam" } : p)) };
+    expect(missingFor(onLaminator, bottleLib)).toEqual([
+      { type: "part_printer", part: 0 },
+      { type: "part_printer", part: 1 },
+    ]);
     const gone = { ...bottleLib, machines: [tank] };
     expect(missingFor(bottleCalendar, gone)).toEqual([{ type: "part_machine", part: 5 }]);
+  });
+
+  it("asks for a printer's power once, for the printed parts on it", () => {
+    const noWatts = { ...bottleLib, machines: [{ ...tank, watts: null }, laminator] };
+    expect(missingFor(bottleCalendar, noWatts)).toEqual([{ type: "machine_watts", machineId: "tank", parts: [0, 1] }]);
+  });
+
+  it("asks for the printing time of each printed part", () => {
+    const noTime = { ...bottleCalendar, parts: bottleCalendar.parts.map((p) => (p.kind === "printed" ? { ...p, minutes: null } : p)) };
+    expect(missingFor(noTime, bottleLib)).toEqual([
+      { type: "part_print_minutes", part: 0 },
+      { type: "part_print_minutes", part: 1 },
+    ]);
+  });
+
+  it("a deleted printer is asked again on its parts", () => {
+    const gone = { ...bottleLib, machines: [laminator] };
+    expect(missingFor(bottleCalendar, gone).filter((m) => m.type === "part_printer")).toEqual([
+      { type: "part_printer", part: 0 },
+      { type: "part_printer", part: 1 },
+    ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A printer per printed part (the fix for a printer being picked twice).
+// ---------------------------------------------------------------------------
+
+// A photo printer priced from its bottles, next to the per-side tank.
+const photo: Machine = {
+  id: "photo",
+  name: "Epson L18050",
+  kind: "printer",
+  wear_mode: "years",
+  wear_per_side: null,
+  printer_price: 18000,
+  lifetime_pages: null,
+  years: 4,
+  watts: 19,
+  ink_mode: "bottles",
+};
+const perSideTank: Machine = { ...lib.machines[0], watts: 12 };
+const twoPrinterLib: Library = {
+  ...lib,
+  settings: { ...lib.settings!, electricity_rate: 12.5 },
+  machines: [perSideTank, photo, laminator],
+  inks: bottleLib.inks.map((i) => ({ ...i, printer_id: "photo" })),
+  inkRates: lib.inkRates,
+};
+// A3 photo pages on the photo printer, the cover on the tank, and the laminator.
+const mixed: Product = {
+  ...calendar,
+  printer_id: null,
+  parts: [
+    part({ label: "Cover", material_id: "cover", sheets: 1, sides: 1, color_mode: "color", printer_id: "tank", minutes: 1 }),
+    part({ label: "Photo pages", material_id: "gloss", sheets: 12, sides: 1, color_mode: "color", coverage: "half", printer_id: "photo", minutes: 6 }),
+    ...calendar.parts.slice(2),
+    { ...newMachinePart(laminator), minutes: 2 },
+  ],
+};
+
+describe("each printed part on its own printer", () => {
+  it("prices each part's ink and wear from its own printer", () => {
+    const { cost, missing } = costProduct(mixed, twoPrinterLib);
+    expect(missing).toEqual([]);
+    // the cover uses the tank's typed price per side
+    expect(cost!.parts[0].lines[1]).toEqual({ label: "Ink", detail: "1 side × 4.20", amount: 4.2 });
+    // the photo pages use the photo printer's bottles: 0.8 ml × half × 2 A4s × ₱5.9846
+    expect(cost!.parts[1].lines[1]).toEqual({ label: "Ink", detail: "12 sides × 4.7877 (half pictures, A3)", amount: 57.45 });
+    // only the tank wears per side; the photo printer's wear is spread over its years
+    expect(cost!.wear).toEqual([{ label: "A3 tank inkjet", detail: "1 side × 0.80", amount: 0.8 }]);
+  });
+
+  it("counts each printer's power from its own parts' printing time, once", () => {
+    const { cost } = costProduct(mixed, twoPrinterLib);
+    expect(cost!.electricity).toEqual([
+      { label: "A3 tank inkjet", detail: "1 min at 12 W", amount: 0 }, // 0.012 kW × 1/60 h × ₱12.50 = ₱0.0025
+      { label: "Epson L18050", detail: "6 min at 19 W", amount: 0.02 }, // 0.019 × 6/60 × 12.50 = ₱0.0238
+      { label: "A3 laminator", detail: "2 min at 400 W", amount: 0.17 }, // 0.4 × 2/60 × 12.50 = ₱0.1667
+    ]);
+  });
+
+  it("asks for ink bottles only for the printer that needs them", () => {
+    const { missing } = costProduct(mixed, { ...twoPrinterLib, inks: [] });
+    expect(missing).toEqual([{ type: "printer_inks", printerId: "photo" }]);
+  });
+
+  it("asks for coverage only on the part whose printer uses bottles", () => {
+    const noCoverage = { ...mixed, parts: mixed.parts.map((p) => ({ ...p, coverage: null })) };
+    expect(missingFor(noCoverage, twoPrinterLib)).toEqual([{ type: "part_coverage", part: 1 }]);
+  });
+});
+
+describe("a printer is chosen in one place and counted once", () => {
+  // An old draft: the printer picked for the product and also tapped as a machine.
+  const legacy: Product = {
+    ...calendar,
+    printer_id: "tank",
+    parts: [
+      part({ label: "Cover", material_id: "cover", sheets: 1, sides: 1, color_mode: "color", coverage: "full" }),
+      part({ label: "Inside pages", material_id: "gloss", sheets: 12, spoilage: 1, sides: 1, color_mode: "color", coverage: "half" }),
+      ...calendar.parts.slice(2),
+      { ...newMachinePart(tank), minutes: 5 },
+      { ...newMachinePart(laminator), minutes: 2 },
+    ],
+  };
+  const fixtures: [string, Product, Library][] = [
+    ["calendar", calendar, lib],
+    ["bottle calendar", bottleCalendar, bottleLib],
+    ["two printers", mixed, twoPrinterLib],
+    ["old draft", legacy, bottleLib],
+  ];
+
+  it.each(fixtures)("%s: every machine has at most one electricity line", (_, product, library) => {
+    const { cost } = costProduct(product, library);
+    const labels = (cost?.electricity ?? []).map((l) => l.label);
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+
+  it.each(fixtures)("%s: no printer is left among the machines used", (_, product, library) => {
+    const fixed = normalizeProduct(product, library);
+    const printers = new Set(library.machines.filter((m) => m.kind === "printer").map((m) => m.id));
+    expect(fixed.parts.filter((p) => p.kind === "machine" && printers.has(p.machine_id ?? ""))).toEqual([]);
+  });
+
+  it.each(fixtures)("%s: the other machines never include a printer", (_, __, library) => {
+    expect(otherMachinesOf(library).some((m) => m.kind === "printer")).toBe(false);
+  });
+
+  it("an old draft prices the same as the new way of entering it", () => {
+    const { cost, missing } = costProduct(legacy, bottleLib);
+    expect(missing).toEqual([{ type: "part_print_minutes", part: 1 }]);
+    expect(cost).toBeNull();
+    // the tank's 5 minutes went to the cover; the inside pages still need theirs
+    const fixed = normalizeProduct(legacy, bottleLib);
+    expect(fixed.parts.map((p) => [p.kind, p.printer_id, p.minutes])).toEqual([
+      ["printed", "tank", 5],
+      ["printed", "tank", null],
+      ["component", null, null],
+      ["component", null, null],
+      ["component", null, null],
+      ["machine", null, 2],
+    ]);
+  });
+});
+
+describe("normalizeProduct brings old products and drafts up to date", () => {
+  const old: Product = {
+    ...calendar,
+    printer_id: "tank",
+    parts: calendar.parts.map((p) => (p.kind === "printed" ? { ...p, printer_id: null } : p)),
+  };
+
+  it("printed parts take the product's printer when none has one", () => {
+    const fixed = normalizeProduct(old, lib);
+    expect(fixed.parts.filter((p) => p.kind === "printed").map((p) => p.printer_id)).toEqual(["tank", "tank"]);
+    expect(costProduct(old, lib).cost!.totalCost).toBe(207.5);
+  });
+
+  it("changes nothing the second time", () => {
+    const once = normalizeProduct(old, lib);
+    expect(normalizeProduct(once, lib)).toBe(once);
+    expect(normalizeProduct(calendar, lib)).toBe(calendar);
+  });
+
+  it("never guesses a printer for a new part left blank", () => {
+    const oneBlank = { ...calendar, parts: calendar.parts.map((p, i) => (i === 1 ? { ...p, printer_id: null } : p)) };
+    expect(normalizeProduct(oneBlank, lib)).toBe(oneBlank);
+    expect(missingFor(oneBlank, lib)).toEqual([{ type: "part_printer", part: 1 }]);
+  });
+
+  it("a printer tapped as a machine fills the printing time of the part on it, unless set", () => {
+    const tapped = { ...calendar, parts: [...calendar.parts, { ...newMachinePart(lib.machines[0]), minutes: 9 }] };
+    const fixed = normalizeProduct(tapped, lib);
+    expect(fixed.parts).toHaveLength(5);
+    expect(fixed.parts[0].minutes).toBe(1); // already set, kept
+    expect(fixed.parts.some((p) => p.kind === "machine")).toBe(false);
+  });
+
+  it("a printer tapped with nothing printed is simply removed", () => {
+    const noPrint = { ...calendar, parts: [calendar.parts[2], { ...newMachinePart(lib.machines[0]), minutes: 3 }] };
+    expect(normalizeProduct(noPrint, lib).parts.map((p) => p.kind)).toEqual(["component"]);
+  });
+
+  it("a draft saved before parts had a printer field gets an empty one", () => {
+    const { printer_id: _drop, ...noField } = calendar.parts[2];
+    const fixed = normalizeProduct({ ...calendar, parts: [noField as Part] }, lib);
+    expect(fixed.parts[0].printer_id).toBeNull();
+  });
+});
+
+describe("the printer a new printed part starts on", () => {
+  it("copies the last printed part's printer", () => {
+    expect(defaultPrinterFor(mixed, twoPrinterLib)).toBe("photo");
+  });
+
+  it("picks her only printer, or none when she has several", () => {
+    expect(defaultPrinterFor(emptyProduct("x"), lib)).toBe("tank");
+    expect(defaultPrinterFor(emptyProduct("x"), twoPrinterLib)).toBeNull();
   });
 });

@@ -147,7 +147,9 @@ describe("buildDraft", () => {
     expect(p.parts[2].material_id).toBe("wire");
     expect(p.parts[3].material_id).toBeNull();
     expect(p.parts[3].label).toBe("Backing board");
-    // the only printer is selected (not an AI guess)
+    // the only printer is selected on every printed part (not an AI guess); printing time is asked
+    expect(p.parts.map((x) => x.printer_id)).toEqual(["tank", "tank", null, null]);
+    expect(p.parts.map((x) => x.minutes)).toEqual([null, null, null, null]);
     expect(p.printer_id).toBe("tank");
     expect(p.photos).toEqual(["u/p1/1.jpg"]);
     // no prices or times from the model
@@ -155,8 +157,15 @@ describe("buildDraft", () => {
     expect(p.minutes_per_piece).toBeNull();
   });
 
+  it("with two printers, leaves each printed part's printer for her to pick", () => {
+    const two = { ...lib, machines: [...lib.machines, { ...lib.machines[0], id: "photo", name: "Photo printer" }] };
+    const d = buildDraft(clean, two, [template], "p4", []);
+    expect(d.product.parts.map((x) => x.printer_id)).toEqual([null, null, null, null]);
+    expect(d.product.printer_id).toBeNull();
+  });
+
   it("loads the template's recipe when the photos match one", () => {
-    const tpl: Product = { ...template, parts: [{ key: "k", kind: "printed", label: "Cover", material_id: "cover", sheets: 1, spoilage: 0, sides: 1, color_mode: "color", quantity: null, coverage: null, machine_id: null, minutes: null, ai_fields: [] }], minutes_per_piece: 12, selling_price: 350 };
+    const tpl: Product = { ...template, parts: [{ key: "k", kind: "printed", label: "Cover", material_id: "cover", sheets: 1, spoilage: 0, sides: 1, color_mode: "color", quantity: null, coverage: null, machine_id: null, printer_id: "tank", minutes: 2, ai_fields: [] }], minutes_per_piece: 12, selling_price: 350 };
     const d = buildDraft({ ...clean, template_match: { name: "Wall calendar A3", confidence: "high" } }, lib, [tpl], "p2", ["a.jpg"]);
     expect(d.meta.source).toBe("template");
     expect(d.meta.templateMatch).toEqual({ id: "tpl", name: "Wall calendar A3" });
