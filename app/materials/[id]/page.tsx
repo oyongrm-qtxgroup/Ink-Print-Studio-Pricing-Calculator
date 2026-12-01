@@ -1,15 +1,19 @@
 "use client";
-import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 import { useReady } from "@/components/AppProvider";
 import { MaterialForm } from "@/components/forms";
 import { ErrorText, Screen, TopBar } from "@/components/ui";
 import { deleteMaterial } from "@/lib/data";
+import { CATEGORY_ORDER, materialsHref, parseFilter } from "@/lib/library";
+import type { Category } from "@/lib/types";
 
 export default function MaterialEditPage() {
   return (
     <Screen>
-      <MaterialEdit />
+      <Suspense>
+        <MaterialEdit />
+      </Suspense>
     </Screen>
   );
 }
@@ -18,6 +22,11 @@ function MaterialEdit() {
   const { id } = useParams<{ id: string }>();
   const { sb, library, products, reload } = useReady();
   const router = useRouter();
+  const params = useSearchParams();
+  // Back to the Materials filter this page was opened from; a new material starts in that filter's kind.
+  const back = materialsHref(parseFilter(params.get("show")));
+  const category = params.get("category");
+  const startCategory = (CATEGORY_ORDER as string[]).includes(category ?? "") ? (category as Category) : undefined;
   const existing = id === "new" ? undefined : library.materials.find((m) => m.id === id);
   const usedIn = existing ? products.filter((p) => p.parts.some((x) => x.material_id === existing.id)) : [];
   const [error, setError] = useState<string | null>(null);
@@ -25,21 +34,21 @@ function MaterialEdit() {
   if (id !== "new" && !existing) {
     return (
       <div className="app">
-        <TopBar title="Not found" back="/materials" />
+        <TopBar title="Not found" back={back} />
       </div>
     );
   }
 
   return (
     <div className="app">
-      <TopBar title={existing ? "Edit material" : "New material"} back="/materials" />
+      <TopBar title={existing ? "Edit material" : "New material"} back={back} />
       <div className="body">
         <MaterialForm
           key={existing?.id ?? "new"}
-          initial={existing}
+          initial={existing ?? (startCategory ? { category: startCategory } : undefined)}
           onSaved={async () => {
             await reload();
-            router.push("/materials");
+            router.push(back);
           }}
         />
         {existing && (
@@ -62,7 +71,7 @@ function MaterialEdit() {
                 try {
                   await deleteMaterial(sb, existing.id);
                   await reload();
-                  router.push("/materials");
+                  router.push(back);
                 } catch (e) {
                   setError(e instanceof Error ? e.message : "Could not delete.");
                 }

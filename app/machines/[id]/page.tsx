@@ -5,6 +5,7 @@ import { useReady } from "@/components/AppProvider";
 import { MachineForm } from "@/components/forms";
 import { ErrorText, Screen, TopBar } from "@/components/ui";
 import { deleteMachine } from "@/lib/data";
+import { materialsHref, parseFilter } from "@/lib/library";
 import { inksOf, normalizeProduct } from "@/lib/recipe";
 import { MACHINE_KIND_LABEL, type MachineKind } from "@/lib/types";
 
@@ -20,7 +21,10 @@ export default function MachineEditPage() {
 
 function MachineEdit() {
   const { id } = useParams<{ id: string }>();
-  const kindParam = useSearchParams().get("kind") as MachineKind | null;
+  const params = useSearchParams();
+  const kindParam = params.get("kind") as MachineKind | null;
+  // Back to the Materials filter this page was opened from.
+  const back = materialsHref(parseFilter(params.get("show")));
   const { sb, library, products, reload } = useReady();
   const router = useRouter();
   const existing = id === "new" ? undefined : library.machines.find((m) => m.id === id);
@@ -35,7 +39,7 @@ function MachineEdit() {
   if (id !== "new" && !existing) {
     return (
       <div className="app">
-        <TopBar title="Not found" back="/materials" />
+        <TopBar title="Not found" back={back} />
       </div>
     );
   }
@@ -44,7 +48,7 @@ function MachineEdit() {
 
   return (
     <div className="app">
-      <TopBar title={title} back="/materials" />
+      <TopBar title={title} back={back} />
       <div className="body">
         <MachineForm
           key={existing?.id ?? "new"}
@@ -54,7 +58,7 @@ function MachineEdit() {
           suggestSize={library.materials.find((m) => m.category === "paper")?.paper_size ?? null}
           onSaved={async () => {
             await reload();
-            router.push("/materials");
+            router.push(back);
           }}
         />
         {existing && (
@@ -72,7 +76,7 @@ function MachineEdit() {
                 try {
                   await deleteMachine(sb, existing.id);
                   await reload();
-                  router.push("/materials");
+                  router.push(back);
                 } catch (e) {
                   setError(e instanceof Error ? e.message : "Could not delete.");
                 }

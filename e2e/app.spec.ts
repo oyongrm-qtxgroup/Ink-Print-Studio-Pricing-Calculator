@@ -127,6 +127,19 @@ test("first run: create the account and finish the guided setup", async () => {
   await expect(page.getByText("₱9.00 / sheet")).toBeVisible();
   await expect(page.getByText("Ink, full color A3 side: ₱4.20")).toBeVisible();
   await expect(page.getByText("₱0.50 / min")).toBeVisible();
+
+  // Filter pills with counts: 1 paper, 1 printer, and 3 shop costs (no machine wears over years yet)
+  const show = page.getByRole("group", { name: "Show" });
+  for (const name of ["All 5", "Paper 1", "Binding 0", "Extras 0", "Packaging 0", "Machines 1", "Shop costs 3"]) {
+    await expect(show.getByRole("button", { name, exact: true })).toBeVisible();
+  }
+  // a kind with nothing in it says what to add
+  await show.getByRole("button", { name: "Packaging 0", exact: true }).click();
+  await expect(page).toHaveURL(/\/materials\?show=packaging$/);
+  await expect(page.getByRole("heading", { name: "No packaging yet" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "+ Add packaging" })).toHaveAttribute("href", "/materials/new?show=packaging&category=packaging");
+  await show.getByRole("button", { name: "All 5", exact: true }).click();
+  await expect(page).toHaveURL(/\/materials$/);
 });
 
 test("add a product by hand, with no photos and no AI", async () => {
@@ -560,6 +573,61 @@ test("one product on two printers: each printer chosen once, counted once", asyn
   // the card keeps its own printer; nothing is guessed for the insert
   await expect(page.getByTestId("printed-part").nth(0).getByTestId("part-printer").getByRole("button", { name: "Photo printer A3" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("1 left to answer")).toBeVisible();
+});
+
+test("materials: filter pills by kind, with counts", async () => {
+  await page.goto("/materials");
+  const show = page.getByRole("group", { name: "Show" });
+  // 2 papers, 1 binding, 1 extra, 1 packaging, 3 machines, 4 shop costs (machine wear now counts)
+  for (const name of ["All 12", "Paper 2", "Binding 1", "Extras 1", "Packaging 1", "Machines 3", "Shop costs 4"]) {
+    await expect(show.getByRole("button", { name, exact: true })).toBeVisible();
+  }
+  await expect(show.getByRole("button", { name: "All 12", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+  // Paper only
+  await show.getByRole("button", { name: "Paper 2", exact: true }).click();
+  await expect(page).toHaveURL(/\/materials\?show=paper$/);
+  await expect(page.getByText("Gloss paper 200gsm A3", { exact: true })).toBeVisible();
+  await expect(page.getByText("Wire-o and hanger", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("A3 laminator", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Shop overhead", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "+ Machine" })).toHaveCount(0);
+
+  // Opening a paper and going back lands on the same filter
+  await page.getByRole("link", { name: /Gloss paper 200gsm A3/ }).click();
+  await expect(page).toHaveURL(/\/materials\/[^?]+\?show=paper$/);
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page).toHaveURL(/\/materials\?show=paper$/);
+  await expect(show.getByRole("button", { name: "Paper 2", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+  // Adding from the Paper filter starts on Paper and comes back to it
+  await page.getByRole("link", { name: "+ Material" }).click();
+  await expect(page.getByRole("button", { name: "Paper", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByLabel("Name").fill("Kraft paper A4");
+  await page.getByRole("button", { name: "A4", exact: true }).click();
+  await page.getByLabel("Pack price").fill("300");
+  await page.getByLabel(/in the pack/).fill("50");
+  await page.getByRole("button", { name: "Save material" }).click();
+  await expect(page).toHaveURL(/\/materials\?show=paper$/);
+  await expect(page.getByText("Kraft paper A4", { exact: true })).toBeVisible();
+  await expect(show.getByRole("button", { name: "Paper 3", exact: true })).toBeVisible();
+  await expect(show.getByRole("button", { name: "All 13", exact: true })).toBeVisible();
+
+  // Machines, then shop costs
+  await show.getByRole("button", { name: "Machines 3", exact: true }).click();
+  await expect(page.getByText("A3 laminator", { exact: true })).toBeVisible();
+  await expect(page.getByText("Kraft paper A4", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "+ Material" })).toHaveCount(0);
+  await show.getByRole("button", { name: "Shop costs 4", exact: true }).click();
+  await expect(page.getByText("Shop overhead", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("machine-wear-total")).toBeVisible();
+  await expect(page.getByText("A3 laminator", { exact: true })).toHaveCount(0);
+
+  // The Materials tab always opens on All
+  await page.getByRole("link", { name: "Materials" }).click();
+  await expect(page).toHaveURL(/\/materials$/);
+  await expect(page.getByText("Kraft paper A4", { exact: true })).toBeVisible();
+  await expect(page.getByText("A3 laminator", { exact: true })).toBeVisible();
 });
 
 test("sign out and back in keeps everything", async () => {

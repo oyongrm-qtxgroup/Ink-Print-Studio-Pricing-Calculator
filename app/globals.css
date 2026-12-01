@@ -226,6 +226,22 @@ a { color: var(--cyan); }
 .chip.add { border-style: dashed; color: var(--cyan); border-color: var(--cyan); }
 .chip:disabled { opacity: 0.5; }
 
+/* ---------- filter pills (Materials) ---------- */
+/* Stays under the header while the list scrolls; the row scrolls sideways on its own. */
+.filter-bar { position: sticky; top: 0; z-index: 5; background: var(--surface); padding: 2px 0 10px; }
+.filter-strip {
+  display: flex; gap: 8px; overflow-x: auto; padding: 2px 16px; scroll-padding-inline: 16px;
+  scrollbar-width: none; overscroll-behavior-x: contain;
+}
+.filter-strip::-webkit-scrollbar { display: none; }
+.filter-strip .chip { flex: none; white-space: nowrap; }
+.chip .count {
+  font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; font-weight: 500;
+  min-width: 24px; padding: 1px 7px; border-radius: 999px; text-align: center;
+  background: var(--paper); color: var(--ink-2);
+}
+.chip[aria-pressed="true"] .count { background: var(--surface); color: var(--cyan); }
+
 /* ---------- AI / asks ---------- */
 .ask {
   border: 1.5px dashed var(--warn); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 10px;

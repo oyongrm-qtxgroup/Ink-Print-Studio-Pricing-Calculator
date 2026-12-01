@@ -1,53 +1,103 @@
 "use client";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef } from "react";
 import { useReady } from "@/components/AppProvider";
 import { COLOR_LABEL } from "@/components/forms";
 import { Screen, Tabs, TopBar } from "@/components/ui";
 import { money, peso, rate, shopOverheadPerMinute } from "@/lib/calc";
 import { pricePerMl } from "@/lib/ink";
+import { CATEGORY_ORDER, FILTER_LABEL, libraryGroups, materialsHref, parseFilter, withFilter, type LibraryFilter } from "@/lib/library";
 import { inksOf, machineMonthlyWear, machinesWearPerMonth, materialUnitPrice, printerWear } from "@/lib/recipe";
-import { CATEGORY_LABEL, MACHINE_KIND_LABEL, type Category, type Machine } from "@/lib/types";
+import { CATEGORY_LABEL, MACHINE_KIND_LABEL, type Machine } from "@/lib/types";
 
 export default function MaterialsPage() {
   return (
     <Screen>
-      <Materials />
+      <Suspense>
+        <Materials />
+      </Suspense>
     </Screen>
   );
 }
 
-const ORDER: Category[] = ["paper", "binding", "extra", "packaging"];
+const KIND_ORDER = ["printer", "laminator", "cutter", "heat_press", "other"];
 
 function Materials() {
   const { library } = useReady();
+  const router = useRouter();
+  const filter = parseFilter(useSearchParams().get("show"));
   const s = library.settings!;
   const total = library.materials.length + library.machines.length;
   const wearMonth = machinesWearPerMonth(library);
-  const kindOrder = ["printer", "laminator", "cutter", "heat_press", "other"];
-  const machines = [...library.machines].sort((a, b) => kindOrder.indexOf(a.kind) - kindOrder.indexOf(b.kind) || a.name.localeCompare(b.name));
+  const machines = [...library.machines].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.name.localeCompare(b.name));
+  const groups = libraryGroups(library);
+  const shows = (f: LibraryFilter) => filter === "all" || filter === f;
+  const isCategory = (CATEGORY_ORDER as string[]).includes(filter);
+
+  // Keep the chosen pill in view when the page opens on a filter further along the row.
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    strip.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [filter]);
 
   return (
     <div className="app has-tabs">
       <TopBar title="Materials" aside="prices used everywhere" />
-      <div className="body">
-        <div className="btn-row">
-          <Link className="btn ghost small" href="/materials/new">
-            + Material
-          </Link>
-          <Link className="btn ghost small" href="/machines/new">
-            + Machine
-          </Link>
+      <div className="filter-bar">
+        <div className="filter-strip" role="group" aria-label="Show" ref={strip}>
+          {groups.map((g) => (
+            <button
+              key={g.key}
+              type="button"
+              className="chip"
+              aria-pressed={filter === g.key}
+              onClick={() => router.replace(materialsHref(g.key), { scroll: false })}
+            >
+              {g.label}{" "}
+              <span className="count">{g.count}</span>
+            </button>
+          ))}
         </div>
+      </div>
+      <div className="body">
+        {(filter === "all" || isCategory || filter === "machines") && (
+          <div className="btn-row">
+            {(filter === "all" || isCategory) && (
+              <Link className="btn ghost small" href={withFilter("/materials/new", filter, isCategory ? { category: filter } : {})}>
+                + Material
+              </Link>
+            )}
+            {(filter === "all" || filter === "machines") && (
+              <Link className="btn ghost small" href={withFilter("/machines/new", filter)}>
+                + Machine
+              </Link>
+            )}
+          </div>
+        )}
 
-        {ORDER.map((cat) => {
+        {CATEGORY_ORDER.map((cat) => {
+          if (!shows(cat)) return null;
           const items = library.materials.filter((m) => m.category === cat);
-          if (!items.length) return null;
+          if (!items.length) {
+            // In All, empty kinds are left out; on their own pill they say what to add.
+            if (filter === "all") return null;
+            return (
+              <div key={cat} className="empty" data-testid="filter-empty">
+                <h2>No {CATEGORY_LABEL[cat].toLowerCase()} yet</h2>
+                <p>Add the {CATEGORY_LABEL[cat].toLowerCase()} you buy, with its pack price and pack size.</p>
+                <Link className="btn small" href={withFilter("/materials/new", filter, { category: cat })}>
+                  + Add {CATEGORY_LABEL[cat].toLowerCase()}
+                </Link>
+              </div>
+            );
+          }
           return (
             <section key={cat} className="stack" style={{ gap: 0 }} aria-label={CATEGORY_LABEL[cat]}>
               <h2 className="section-title">{CATEGORY_LABEL[cat]}</h2>
               <div className="list">
                 {items.map((m) => (
-                  <Link key={m.id} href={`/materials/${m.id}`} className="item two">
+                  <Link key={m.id} href={withFilter(`/materials/${m.id}`, filter)} className="item two">
                     <div>
                       <span className="nm">{m.name}</span>
                       <small>
@@ -65,72 +115,78 @@ function Materials() {
           );
         })}
 
-        <section className="stack" style={{ gap: 0 }} aria-label="Machines">
-          <h2 className="section-title">Machines</h2>
-          <div className="list">
-            {machines.map((m) => (
-              <Link key={m.id} href={`/machines/${m.id}`} className="item two">
+        {shows("machines") && (
+          <section className="stack" style={{ gap: 0 }} aria-label="Machines">
+            <h2 className="section-title">Machines</h2>
+            <div className="list">
+              {machines.map((m) => (
+                <Link key={m.id} href={withFilter(`/machines/${m.id}`, filter)} className="item two">
+                  <div>
+                    <span className="nm">{m.name}</span>
+                    <small>
+                      {MACHINE_KIND_LABEL[m.kind]}
+                      {m.watts != null ? ` · ${money(m.watts).replace(/\.00$/, "")} W` : " · power not set"}
+                    </small>
+                    <MachineDetails machine={m} />
+                  </div>
+                  <span className="num">{wearLabel(m)}</span>
+                </Link>
+              ))}
+              {machines.length === 0 && <p className="help">No machines yet. Add your printers, laminator, cutting machine and others.</p>}
+            </div>
+          </section>
+        )}
+
+        {shows("shop") && (
+          <section className="stack" style={{ gap: 0 }} aria-label={FILTER_LABEL.shop}>
+            <h2 className="section-title">{FILTER_LABEL.shop}</h2>
+            <div className="list">
+              <Link href="/settings" className="item two">
                 <div>
-                  <span className="nm">{m.name}</span>
-                  <small>
-                    {MACHINE_KIND_LABEL[m.kind]}
-                    {m.watts != null ? ` · ${money(m.watts).replace(/\.00$/, "")} W` : " · power not set"}
-                  </small>
-                  <MachineDetails machine={m} />
+                  <span className="nm">My time</span>
+                  <small>what an hour is worth</small>
                 </div>
-                <span className="num">{wearLabel(m)}</span>
+                <span className="num">{peso(s.hour_value ?? 0)} / hr</span>
               </Link>
-            ))}
-            {machines.length === 0 && <p className="help">No machines yet. Add your printers, laminator, cutting machine and others.</p>}
-          </div>
-        </section>
-
-        <section className="stack" style={{ gap: 0 }} aria-label="Time and overhead">
-          <h2 className="section-title">Time and overhead</h2>
-          <div className="list">
-            <Link href="/settings" className="item two">
-              <div>
-                <span className="nm">My time</span>
-                <small>what an hour is worth</small>
-              </div>
-              <span className="num">{peso(s.hour_value ?? 0)} / hr</span>
-            </Link>
-            <Link href="/settings" className="item two">
-              <div>
-                <span className="nm">Shop overhead</span>
-                <small>
-                  {peso(s.monthly_overhead ?? 0)} a month ÷ {s.hours_per_month} hours
-                </small>
-              </div>
-              <span className="num">
-                ₱{rate(shopOverheadPerMinute(s.monthly_overhead ?? 0, s.hours_per_month ?? 0))} / min
-              </span>
-            </Link>
-            {wearMonth > 0 && (
-              <div className="item two" data-testid="machine-wear-total">
+              <Link href="/settings" className="item two">
                 <div>
-                  <span className="nm">Machine wear</span>
+                  <span className="nm">Shop overhead</span>
                   <small>
-                    {peso(wearMonth)} a month ÷ {s.hours_per_month} hours
+                    {peso(s.monthly_overhead ?? 0)} a month ÷ {s.hours_per_month} hours
                   </small>
                 </div>
-                <span className="num">₱{rate(shopOverheadPerMinute(wearMonth, s.hours_per_month ?? 0))} / min</span>
-              </div>
-            )}
-            <Link href="/settings" className="item two">
-              <div>
-                <span className="nm">Electricity</span>
-                <small>from your latest bill</small>
-              </div>
-              <span className="num">{s.electricity_rate != null ? `₱${rate(s.electricity_rate)} / kWh` : "not set"}</span>
-            </Link>
-          </div>
-        </section>
+                <span className="num">
+                  ₱{rate(shopOverheadPerMinute(s.monthly_overhead ?? 0, s.hours_per_month ?? 0))} / min
+                </span>
+              </Link>
+              {wearMonth > 0 && (
+                <div className="item two" data-testid="machine-wear-total">
+                  <div>
+                    <span className="nm">Machine wear</span>
+                    <small>
+                      {peso(wearMonth)} a month ÷ {s.hours_per_month} hours
+                    </small>
+                  </div>
+                  <span className="num">₱{rate(shopOverheadPerMinute(wearMonth, s.hours_per_month ?? 0))} / min</span>
+                </div>
+              )}
+              <Link href="/settings" className="item two">
+                <div>
+                  <span className="nm">Electricity</span>
+                  <small>from your latest bill</small>
+                </div>
+                <span className="num">{s.electricity_rate != null ? `₱${rate(s.electricity_rate)} / kWh` : "not set"}</span>
+              </Link>
+            </div>
+          </section>
+        )}
 
-        <p className="help">
-          Enter the pack price and pack size. The app works out the price per piece. When a price changes here, every saved product
-          recalculates. {total === 0 ? "" : `${total} items in your library.`}
-        </p>
+        {filter === "all" && (
+          <p className="help">
+            Enter the pack price and pack size. The app works out the price per piece. When a price changes here, every saved product
+            recalculates. {total === 0 ? "" : `${total} items in your library.`}
+          </p>
+        )}
       </div>
       <Tabs />
     </div>
