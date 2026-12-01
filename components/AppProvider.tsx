@@ -2,8 +2,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabase } from "@/lib/supabase/client";
-import { loadLibrary, loadProducts } from "@/lib/data";
-import type { Library, Product } from "@/lib/types";
+import { loadLibrary, loadOrders, loadProducts } from "@/lib/data";
+import type { Library, Order, Product } from "@/lib/types";
 
 interface AppState {
   sb: SupabaseClient;
@@ -11,6 +11,10 @@ interface AppState {
   userId: string | null | undefined;
   library: Library | null;
   products: Product[] | null;
+  /** Logged sales; null while loading or when they could not be read. */
+  orders: Order[] | null;
+  /** Orders failing to load leaves the rest of the app working; the Sales screen says so. */
+  ordersError: string | null;
   loadError: string | null;
   reload: () => Promise<void>;
 }
@@ -22,6 +26,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [userId, setUserId] = useState<string | null | undefined>(undefined);
   const [library, setLibrary] = useState<Library | null>(null);
   const [products, setProducts] = useState<Product[] | null>(null);
+  const [orders, setOrders] = useState<Order[] | null>(null);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const loadSeq = useRef(0);
 
@@ -38,10 +44,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const reload = useCallback(async () => {
     const seq = ++loadSeq.current;
     try {
-      const [lib, prods] = await Promise.all([loadLibrary(sb), loadProducts(sb)]);
+      const [lib, prods, ords] = await Promise.all([
+        loadLibrary(sb),
+        loadProducts(sb),
+        loadOrders(sb).then(
+          (o) => ({ ok: true as const, o }),
+          (e: unknown) => ({ ok: false as const, e: e instanceof Error ? e.message : "Could not load your orders." }),
+        ),
+      ]);
       if (seq !== loadSeq.current) return;
       setLibrary(lib);
       setProducts(prods);
+      setOrders(ords.ok ? ords.o : null);
+      setOrdersError(ords.ok ? null : ords.e);
       setLoadError(null);
     } catch (e) {
       if (seq !== loadSeq.current) return;
@@ -56,12 +71,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       loadSeq.current++;
       setLibrary(null);
       setProducts(null);
+      setOrders(null);
+      setOrdersError(null);
     }
   }, [userId, reload]);
 
   const value = useMemo(
-    () => ({ sb, userId, library, products, loadError, reload }),
-    [sb, userId, library, products, loadError, reload],
+    () => ({ sb, userId, library, products, orders, ordersError, loadError, reload }),
+    [sb, userId, library, products, orders, ordersError, loadError, reload],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

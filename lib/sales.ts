@@ -1,0 +1,247 @@
+// Sales from logged orders. Pure functions only: no I/O, and "today" is
+// always passed in, so every figure on the Sales screen can be tested.
+//
+// Money follows lib/calc.ts: each line is rounded to the centavo and totals
+// are sums of the rounded lines. Profit uses the cost per piece saved with
+// each item on the day it was logged; items whose cost was not known yet are
+// left out of profit (and counted, so the screen can say so).
+import { round2, sumMoney } from "./calc";
+import type { Order, OrderItem } from "./types";
+
+export const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+export type Period = "month" | "year" | "all";
+export const PERIODS: Period[] = ["month", "year", "all"];
+export const PERIOD_LABEL: Record<Period, string> = {
+  month: "This month",
+  year: "Last 12 months",
+  all: "All time",
+};
+
+/** Today on this device, as YYYY-MM-DD in its own time zone. */
+export function localToday(now: Date = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}
+
+/** "2026-03-14" → "2026-03" */
+export function monthKey(date: string): string {
+  return date.slice(0, 7);
+}
+
+/** Move a month key by n months: ("2026-01", -1) → "2025-12". */
+export function addMonths(key: string, n: number): string {
+  const [y, m] = key.split("-").map(Number);
+  const total = y * 12 + (m - 1) + n;
+  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, "0")}`;
+}
+
+/** "2026-03" → "Mar", or "March 2026" when long. */
+export function monthLabel(key: string, long = false): string {
+  const [y, m] = key.split("-").map(Number);
+  const name = MONTH_NAMES[m - 1] ?? "";
+  return long ? `${name} ${y}` : name.slice(0, 3);
+}
+
+export function lineRevenue(i: Pick<OrderItem, "quantity" | "unit_price">): number {
+  return round2(i.quantity * i.unit_price);
+}
+
+/** Cost of a line, or null when the piece's cost was not known when it was logged. */
+export function lineCost(i: Pick<OrderItem, "quantity" | "unit_cost">): number | null {
+  return i.unit_cost == null ? null : round2(i.quantity * i.unit_cost);
+}
+
+export interface Totals {
+  revenue: number;
+  /** Profit on the pieces whose cost is known. */
+  profit: number;
+  orders: number;
+  pieces: number;
+  /** Pieces left out of profit because their cost was not known when logged. */
+  uncostedPieces: number;
+  /** profit ÷ the revenue of the costed pieces; null when nothing is costed. */
+  margin: number | null;
+}
+
+export function orderTotals(o: Order): Totals {
+  return summarize([o]);
+}
+
+/** Totals over a set of orders. */
+export function summarize(orders: Order[]): Totals {
+  const revenue: number[] = [];
+  const costedRevenue: number[] = [];
+  const cost: number[] = [];
+  let pieces = 0;
+  let uncostedPieces = 0;
+  for (const o of orders) {
+    for (const i of o.items) {
+      const r = lineRevenue(i);
+      const c = lineCost(i);
+      revenue.push(r);
+      pieces += i.quantity;
+      if (c === null) uncostedPieces += i.quantity;
+      else {
+        costedRevenue.push(r);
+        cost.push(c);
+      }
+    }
+  }
+  const costedTotal = sumMoney(costedRevenue);
+  const profit = sumMoney([costedTotal, -sumMoney(cost)]);
+  return {
+    revenue: sumMoney(revenue),
+    profit,
+    orders: orders.length,
+    pieces,
+    uncostedPieces,
+    margin: costedTotal > 0 ? profit / costedTotal : null,
+  };
+}
+
+/** Orders that fall in a period ending today. */
+export function inPeriod(orders: Order[], period: Period, today: string): Order[] {
+  if (period === "all") return orders;
+  const now = monthKey(today);
+  const from = period === "month" ? now : addMonths(now, -11);
+  return orders.filter((o) => {
+    const k = monthKey(o.ordered_on);
+    return k >= from && k <= now;
+  });
+}
+
+export interface MonthPoint {
+  /** YYYY-MM */
+  key: string;
+  label: string;
+  revenue: number;
+  profit: number;
+  orders: number;
+  pieces: number;
+}
+
+function monthPoint(key: string, orders: Order[]): MonthPoint {
+  const t = summarize(orders.filter((o) => monthKey(o.ordered_on) === key));
+  return { key, label: monthLabel(key), revenue: t.revenue, profit: t.profit, orders: t.orders, pieces: t.pieces };
+}
+
+/** One point per month, oldest first, ending with the month of `today`; months without sales are zero. */
+export function monthlySeries(orders: Order[], today: string, count = 12): MonthPoint[] {
+  const end = monthKey(today);
+  return Array.from({ length: count }, (_, i) => monthPoint(addMonths(end, i - (count - 1)), orders));
+}
+
+/** The months with the most sales, best first. Months without sales are left out. */
+export function bestMonths(orders: Order[], limit = 3): MonthPoint[] {
+  const keys = [...new Set(orders.map((o) => monthKey(o.ordered_on)))];
+  return keys
+    .map((k) => monthPoint(k, orders))
+    .filter((m) => m.revenue > 0)
+    .sort((a, b) => b.revenue - a.revenue || b.key.localeCompare(a.key))
+    .slice(0, limit);
+}
+
+export interface ProductSales {
+  /** The product's id, or its name for a product since deleted. */
+  key: string;
+  productId: string | null;
+  name: string;
+  pieces: number;
+  revenue: number;
+  profit: number;
+  /** How many orders it appears in. */
+  orders: number;
+  /** Its share of all pieces sold, 0 to 1. */
+  share: number;
+}
+
+/** Sales per product, most pieces first (then most revenue, then name). */
+export function productSales(orders: Order[]): ProductSales[] {
+  const by = new Map<string, { productId: string | null; name: string; latest: string; items: OrderItem[]; orderIds: Set<string> }>();
+  for (const o of orders) {
+    for (const i of o.items) {
+      const key = i.product_id ?? `name:${i.product_name.trim().toLowerCase()}`;
+      const g = by.get(key) ?? { productId: i.product_id, name: i.product_name, latest: "", items: [], orderIds: new Set<string>() };
+      // The name it was last sold under.
+      if (o.ordered_on >= g.latest) {
+        g.latest = o.ordered_on;
+        g.name = i.product_name;
+      }
+      g.items.push(i);
+      g.orderIds.add(o.id);
+      by.set(key, g);
+    }
+  }
+  const totalPieces = [...by.values()].reduce((a, g) => a + g.items.reduce((b, i) => b + i.quantity, 0), 0);
+  return [...by.entries()]
+    .map(([key, g]) => {
+      const t = summarize([{ id: key, ordered_on: g.latest, customer: null, items: g.items }]);
+      return {
+        key,
+        productId: g.productId,
+        name: g.name,
+        pieces: t.pieces,
+        revenue: t.revenue,
+        profit: t.profit,
+        orders: g.orderIds.size,
+        share: totalPieces > 0 ? t.pieces / totalPieces : 0,
+      };
+    })
+    .sort((a, b) => b.pieces - a.pieces || b.revenue - a.revenue || a.name.localeCompare(b.name));
+}
+
+/** This month's sales against last month's. */
+export function monthOverMonth(orders: Order[], today: string): { current: number; previous: number; change: number } {
+  const now = monthKey(today);
+  const current = monthPoint(now, orders).revenue;
+  const previous = monthPoint(addMonths(now, -1), orders).revenue;
+  return { current, previous, change: sumMoney([current, -previous]) };
+}
+
+/** Newest first: by order date, then by when it was logged. */
+export function sortOrders(orders: Order[]): Order[] {
+  return [...orders].sort((a, b) => b.ordered_on.localeCompare(a.ordered_on) || (b.created_at ?? "").localeCompare(a.created_at ?? ""));
+}
+
+/** "Wall calendar A3 × 20, Sticker sheet × 5" */
+export function itemsSummary(o: Pick<Order, "items">): string {
+  return o.items.map((i) => `${i.product_name} × ${i.quantity}`).join(", ");
+}
+
+/** "2026-03-14" → "14 March 2026" */
+export function dayLabel(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return `${d} ${MONTH_NAMES[m - 1] ?? ""} ${y}`;
+}
+
+/** A clean top for a chart axis: 1, 2, 2.5 or 5 × a power of ten, at least the value. */
+export function niceMax(v: number): number {
+  if (!(v > 0)) return 1000;
+  const p = 10 ** Math.floor(Math.log10(v));
+  for (const s of [1, 2, 2.5, 5, 10]) if (s * p >= v - 1e-9) return s * p;
+  return 10 * p;
+}
+
+/** Axis ticks for money: in full under ₱10,000 (₱2,500), compact from there (₱10K, ₱12.5K). */
+export function axisMoney(v: number, max: number): string {
+  if (v === 0) return "₱0";
+  if (max >= 10000) {
+    const k = v / 1000;
+    return `₱${Number.isInteger(k) ? k : k.toFixed(1).replace(/\.0$/, "")}K`;
+  }
+  return `₱${Math.round(v).toLocaleString("en-US")}`;
+}

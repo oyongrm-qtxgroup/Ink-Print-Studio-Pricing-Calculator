@@ -1,7 +1,7 @@
 // Reads and writes against Supabase. Row level security limits every query
 // to the signed-in user's own rows, so no user_id filters are needed here.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { AiField, Ink, InkRate, Library, Machine, Material, Part, Product, Settings } from "./types";
+import type { AiField, Ink, InkRate, Library, Machine, Material, Order, Part, Product, Settings } from "./types";
 
 export const PHOTO_BUCKET = "product-photos";
 
@@ -254,4 +254,74 @@ export async function signedPhotoUrls(sb: SupabaseClient, paths: string[]): Prom
   const out: Record<string, string> = {};
   for (const d of data) if (d.signedUrl && d.path) out[d.path] = d.signedUrl;
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Orders
+// ---------------------------------------------------------------------------
+
+interface OrderItemRow {
+  id: string;
+  position: number;
+  product_id: string | null;
+  product_name: string;
+  quantity: number;
+  unit_price: number;
+  unit_cost: number | null;
+}
+
+interface OrderRow {
+  id: string;
+  ordered_on: string;
+  customer: string | null;
+  created_at: string;
+  order_items: OrderItemRow[];
+}
+
+const ORDER_SELECT = "id, ordered_on, customer, created_at, order_items(id, position, product_id, product_name, quantity, unit_price, unit_cost)";
+
+export async function loadOrders(sb: SupabaseClient): Promise<Order[]> {
+  const rows = check(
+    await sb.from("orders").select(ORDER_SELECT).order("ordered_on", { ascending: false }).order("created_at", { ascending: false }),
+  ) as unknown as OrderRow[];
+  return rows.map((r) => ({
+    id: r.id,
+    ordered_on: r.ordered_on,
+    customer: r.customer,
+    created_at: r.created_at,
+    items: [...(r.order_items ?? [])]
+      .sort((a, b) => a.position - b.position)
+      .map((i) => ({
+        key: i.id,
+        product_id: i.product_id,
+        product_name: i.product_name,
+        quantity: Number(i.quantity),
+        unit_price: Number(i.unit_price),
+        unit_cost: n(i.unit_cost),
+      })),
+  }));
+}
+
+/** Saves the order and all its items in one transaction. */
+export async function saveOrder(sb: SupabaseClient, o: Order): Promise<void> {
+  check(
+    await sb.rpc("save_order", {
+      o: {
+        id: o.id,
+        ordered_on: o.ordered_on,
+        customer: o.customer?.trim() || null,
+        items: o.items.map((i) => ({
+          product_id: i.product_id,
+          product_name: i.product_name.trim(),
+          quantity: i.quantity,
+          unit_price: i.unit_price,
+          unit_cost: i.unit_cost,
+        })),
+      },
+    }),
+  );
+}
+
+export async function deleteOrder(sb: SupabaseClient, id: string): Promise<void> {
+  check(await sb.from("orders").delete().eq("id", id));
 }

@@ -76,6 +76,7 @@ export function Tabs() {
   const path = usePathname();
   const tabs: { href: string; label: string; icon: IconName; match: (p: string) => boolean }[] = [
     { href: "/", label: "Products", icon: "products", match: (p) => p === "/" || p.startsWith("/products") },
+    { href: "/sales", label: "Sales", icon: "sales", match: (p) => p.startsWith("/sales") },
     { href: "/materials", label: "Materials", icon: "materials", match: (p) => p.startsWith("/materials") || p.startsWith("/machines") || p.startsWith("/printers") },
     { href: "/settings", label: "Settings", icon: "settings", match: (p) => p.startsWith("/settings") },
   ];

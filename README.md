@@ -39,6 +39,19 @@ machines (laminator, cutter, heat press and so on) are tapped under **Other
 machines used**, each with its minutes. A printer is chosen in one place only,
 so its power is counted once.
 
+**Sales.** The **Sales** tab logs each order: tap **+ Log an order** (or **Log an
+order of this** on a product), pick products from the dropdown, and type how many
+pieces of each and the price per piece (it starts at the product's price; change
+it for a discount or a bulk deal). The date starts at today and the customer's
+name is optional. The tab shows sales by month for the last 12 months, the best
+months, and, for this month, the last 12 months or all time: sales, profit,
+orders, pieces sold, the most popular products and the orders themselves. Tap an
+order to change or delete it.
+
+Each order keeps what each product cost on the day it was logged, so a later
+price change never rewrites past profit. A product that still needs answers is
+counted in sales but left out of profit until the order is saved again.
+
 ## How the money is worked out
 
 ```
@@ -125,6 +138,13 @@ The browser tests create the one allowed account, so run them against a
 project nobody uses yet, then remove the test account and its photos with
 `node scripts/e2e-reset.mjs` (needs a Supabase access token). They never touch
 any other account.
+
+The suite also compares five screens (Products, Materials, Machines, a
+breakdown, a recipe) against screenshots in `e2e/app.spec.ts-snapshots/`, so a
+change that alters the look shows up as a failed test with a diff. They are
+recorded on Linux and skipped elsewhere. After an intended change of look, run
+`npx playwright test --update-snapshots` on a fresh database, check the new
+images, and commit them.
 
 ## Database
 

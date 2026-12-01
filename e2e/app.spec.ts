@@ -3,6 +3,7 @@
 // Reset afterwards with: NODE_USE_ENV_PROXY=1 node scripts/e2e-reset.mjs
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
+import { addMonths, localToday, monthKey, monthLabel } from "../lib/sales";
 
 const EMAIL = process.env.E2E_EMAIL ?? "e2e.owner@inkprint.test";
 const PASSWORD = process.env.E2E_PASSWORD ?? "e2e-password-1234";
@@ -628,6 +629,157 @@ test("materials: filter pills by kind, with counts", async () => {
   await expect(page).toHaveURL(/\/materials$/);
   await expect(page.getByText("Kraft paper A4", { exact: true })).toBeVisible();
   await expect(page.getByText("A3 laminator", { exact: true })).toBeVisible();
+});
+
+test("orders: log them, see sales by month and best sellers, change and delete them", async () => {
+  const today = localToday();
+  const thisMonth = monthLabel(monthKey(today), true);
+  const lastMonthKey = addMonths(monthKey(today), -1);
+  const lastMonthName = monthLabel(lastMonthKey, true).split(" ")[0];
+
+  await page.getByRole("link", { name: "Sales" }).click();
+  await expect(page).toHaveURL(/\/sales$/);
+  await expect(page.getByRole("heading", { name: "No sales yet" })).toBeVisible();
+
+  // Today: 20 calendars at full price and 12 laminated cards at a discount
+  await page.getByRole("button", { name: "+ Log an order" }).click();
+  let sheet = page.getByRole("dialog", { name: "Log an order" });
+  await expect(sheet.getByLabel("Order date")).toHaveValue(today);
+  await sheet.getByLabel("Customer name (optional)").fill("Ana Santos");
+  await sheet.getByLabel("Add a product").selectOption({ label: "Wall calendar A3 (₱350.00)" });
+  const calendar = sheet.getByRole("group", { name: "Wall calendar A3" });
+  await expect(calendar.getByLabel("Price per piece")).toHaveValue("350");
+  await calendar.getByLabel("Pieces").fill("20");
+  // the calendar is no longer offered; the card is
+  await expect(sheet.getByLabel("Add another product").locator("option", { hasText: "Wall calendar A3 (" })).toHaveCount(0);
+  await sheet.getByLabel("Add another product").selectOption({ label: "Laminated photo card A3 (₱120.00)" });
+  const card = sheet.getByRole("group", { name: "Laminated photo card A3" });
+  await card.getByLabel("Pieces").fill("12");
+  await card.getByLabel("Price per piece").fill("110");
+  // 20 × 350 + 12 × 110 = 8,320; cost 20 × 208.11 + 12 × 28.32 = 4,502.04
+  const total = sheet.getByTestId("order-total");
+  await expect(total).toContainText("Total for 32 pieces₱8,320.00");
+  await expect(total).toContainText("₱3,817.96");
+  await sheet.getByRole("button", { name: "Save order" }).click();
+  await expect(sheet).toHaveCount(0);
+
+  // Last month: 40 invitation sets, a product still missing an answer (its printer was deleted)
+  await page.getByRole("button", { name: "+ Log an order" }).click();
+  sheet = page.getByRole("dialog", { name: "Log an order" });
+  await sheet.getByLabel("Order date").fill(`${lastMonthKey}-15`);
+  await sheet.getByLabel("Add a product").selectOption({ label: "Invitation set A3 (₱150.00)" });
+  const invites = sheet.getByRole("group", { name: "Invitation set A3" });
+  await invites.getByLabel("Pieces").fill("40");
+  await invites.getByLabel("Price per piece").fill("55");
+  await expect(sheet.getByText("One product can't be costed yet")).toBeVisible();
+  await sheet.getByRole("button", { name: "Save order" }).click();
+  await expect(sheet).toHaveCount(0);
+
+  // Last 12 months: 8,320 + 2,200; profit only on the costed pieces
+  await expect(page.getByRole("group", { name: "Period" }).getByRole("button", { name: "Last 12 months" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("kpi-sales")).toHaveText("₱10,520.00");
+  await expect(page.getByTestId("kpi-profit")).toHaveText("₱3,817.96");
+  await expect(page.getByTestId("kpi-orders")).toHaveText("2");
+  await expect(page.getByTestId("kpi-pieces")).toHaveText("72");
+  await expect(page.getByTestId("uncosted-note")).toContainText("Profit leaves out 40 pieces");
+
+  // Most pieces first
+  const popular = page.getByTestId("popular").locator("li");
+  await expect(popular.nth(0)).toContainText("Invitation set A340 pieces");
+  await expect(popular.nth(1)).toContainText("Wall calendar A320 pieces");
+  await expect(popular.nth(2)).toContainText("Laminated photo card A312 pieces");
+  await expect(popular.nth(2)).toContainText("₱1,320.00 in sales, 16.7% of pieces sold"); // 12 of 72
+
+  // Best months, and the month chart with its readout
+  const best = page.getByTestId("best-months").locator("li");
+  await expect(best.nth(0)).toContainText(thisMonth);
+  await expect(best.nth(0)).toContainText("₱8,320.00");
+  await expect(best.nth(1)).toContainText("₱2,200.00");
+  const bar = page.getByTestId("sales-chart").getByRole("button", { name: `${thisMonth}: sales ₱8,320.00, profit ₱3,817.96, 1 order` });
+  await bar.focus();
+  await expect(page.getByTestId("chart-readout")).toContainText("₱8,320.00");
+  await page.getByText("Show the months as a table").click();
+  await expect(page.getByRole("row", { name: new RegExp(`^${thisMonth} 1 ₱8,320.00 ₱3,817.96$`) })).toBeVisible();
+
+  // This month, against last month
+  await page.getByRole("group", { name: "Period" }).getByRole("button", { name: "This month" }).click();
+  await expect(page.getByTestId("kpi-sales")).toHaveText("₱8,320.00");
+  await expect(page.getByTestId("kpi-change")).toHaveText(`₱6,120.00 more than ${lastMonthName}`);
+  await expect(page.getByTestId("order-list").getByRole("button")).toHaveCount(1);
+
+  // Change the order: 25 calendars. The cost saved when it was logged stays.
+  await page.getByTestId("order-list").getByRole("button", { name: /Ana Santos/ }).click();
+  sheet = page.getByRole("dialog", { name: "Edit order" });
+  await sheet.getByRole("group", { name: "Wall calendar A3" }).getByLabel("Pieces").fill("25");
+  await sheet.getByRole("button", { name: "Save changes" }).click();
+  await expect(sheet).toHaveCount(0);
+  // 25 × 350 + 1,320 = 10,070; profit 8,750 − 5,202.75 + 1,320 − 339.84 = 4,527.41
+  await expect(page.getByTestId("kpi-sales")).toHaveText("₱10,070.00");
+  await expect(page.getByTestId("kpi-profit")).toHaveText("₱4,527.41");
+
+  // A later price change moves the product's cost, not what past orders earned
+  await page.goto("/materials");
+  await page.getByRole("link", { name: /Gloss paper 200gsm A3/ }).click();
+  await page.getByLabel("Pack price").fill("780");
+  await page.getByRole("button", { name: "Save material" }).click();
+  await page.getByRole("link", { name: "Products" }).click();
+  await expect(page.getByTestId("product-list").getByText("Costs ₱225.01, sells for ₱350.00").first()).toBeVisible(); // 208.11 + 13 × 1.30
+  await page.getByRole("link", { name: "Sales" }).click();
+  await page.getByRole("group", { name: "Period" }).getByRole("button", { name: "This month" }).click();
+  await expect(page.getByTestId("kpi-profit")).toHaveText("₱4,527.41");
+  await page.goto("/materials");
+  await page.getByRole("link", { name: /Gloss paper 200gsm A3/ }).click();
+  await page.getByLabel("Pack price").fill("650");
+  await page.getByRole("button", { name: "Save material" }).click();
+  await expect(page.getByText("₱6.50 a sheet")).toBeVisible();
+
+  // Log one straight from a product
+  await page.getByRole("link", { name: "Products" }).click();
+  await page.getByTestId("product-list").getByText("Laminated photo card A3").click();
+  await page.getByRole("button", { name: "Log an order of this" }).click();
+  sheet = page.getByRole("dialog", { name: "Log an order" });
+  const fromProduct = sheet.getByRole("group", { name: "Laminated photo card A3" });
+  await expect(fromProduct.getByLabel("Price per piece")).toHaveValue("120");
+  await fromProduct.getByLabel("Pieces").fill("5");
+  await sheet.getByRole("button", { name: "Save order" }).click();
+  await expect(sheet).toHaveCount(0);
+
+  // Delete last month's order (the product page has no tabs, so go straight there)
+  await page.goto("/sales");
+  await page.getByRole("group", { name: "Period" }).getByRole("button", { name: "All time" }).click();
+  await expect(page.getByTestId("kpi-orders")).toHaveText("3");
+  await page.getByTestId("order-list").getByRole("button", { name: /Invitation set A3 × 40/ }).click();
+  page.once("dialog", (d) => void d.accept());
+  await page.getByRole("dialog", { name: "Edit order" }).getByRole("button", { name: "Delete order" }).click();
+  await expect(page.getByTestId("kpi-orders")).toHaveText("2");
+  // 10,070 + 5 × 120
+  await expect(page.getByTestId("kpi-sales")).toHaveText("₱10,670.00");
+  await expect(page.getByTestId("uncosted-note")).toHaveCount(0);
+});
+
+test("the main screens look as approved", async () => {
+  // Baselines are recorded on Linux; fonts render differently elsewhere.
+  test.skip(process.platform !== "linux", "screenshot baselines are recorded on Linux");
+  const shot = async (name: string) => {
+    await page.evaluate(() => document.fonts.ready);
+    await expect(page).toHaveScreenshot(name, { animations: "disabled", mask: [page.locator("img")], maxDiffPixelRatio: 0.01 });
+  };
+  await page.goto("/");
+  await expect(page.getByTestId("product-list")).toBeVisible();
+  await shot("products.png");
+  await page.goto("/materials");
+  await expect(page.getByRole("group", { name: "Show" })).toBeVisible();
+  await shot("materials.png");
+  await page.goto("/materials?show=machines");
+  await expect(page.getByText("A3 laminator", { exact: true })).toBeVisible();
+  await shot("machines.png");
+  await page.goto("/");
+  await page.getByTestId("product-list").getByText("Laminated photo card A3").click();
+  await expect(page.getByTestId("breakdown")).toBeVisible();
+  await shot("breakdown.png");
+  await page.getByRole("button", { name: "Edit recipe" }).click();
+  await expect(page.getByTestId("printed-part")).toHaveCount(1);
+  await shot("parts.png");
 });
 
 test("sign out and back in keeps everything", async () => {

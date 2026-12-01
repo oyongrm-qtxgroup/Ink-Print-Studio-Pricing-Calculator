@@ -129,6 +129,31 @@ export interface Product {
   updated_at?: string;
 }
 
+/** One product in an order. */
+export interface OrderItem {
+  /** Client-side key for React lists; not stored. */
+  key: string;
+  /** Null once the product has been deleted; its sales stay under product_name. */
+  product_id: string | null;
+  /** The product's name when it was logged. */
+  product_name: string;
+  quantity: number;
+  /** What the customer paid for one piece. */
+  unit_price: number;
+  /** What one piece cost on the day it was logged; null when it could not be worked out yet. */
+  unit_cost: number | null;
+}
+
+/** A sale: one or more products, on a day, optionally for a named customer. */
+export interface Order {
+  id: string;
+  /** The day it was ordered, YYYY-MM-DD. */
+  ordered_on: string;
+  customer: string | null;
+  items: OrderItem[];
+  created_at?: string;
+}
+
 export interface Library {
   settings: Settings | null;
   materials: Material[];

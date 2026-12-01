@@ -1,0 +1,175 @@
+import { describe, expect, it } from "vitest";
+import {
+  addMonths,
+  axisMoney,
+  bestMonths,
+  dayLabel,
+  inPeriod,
+  itemsSummary,
+  lineCost,
+  lineRevenue,
+  localToday,
+  monthLabel,
+  monthlySeries,
+  monthOverMonth,
+  niceMax,
+  orderTotals,
+  productSales,
+  sortOrders,
+  summarize,
+} from "./sales";
+import type { Order, OrderItem } from "./types";
+
+const item = (product_id: string | null, product_name: string, quantity: number, unit_price: number, unit_cost: number | null): OrderItem => ({
+  key: `${product_name}-${quantity}`,
+  product_id,
+  product_name,
+  quantity,
+  unit_price,
+  unit_cost,
+});
+
+const TODAY = "2026-12-01";
+
+const orders: Order[] = [
+  // this month: 20 calendars at full price and 5 sticker sheets
+  { id: "o1", ordered_on: "2026-12-01", customer: "Ana", items: [item("cal", "Wall calendar A3", 20, 350, 207.52), item("stk", "Sticker sheet A4", 5, 60, 25.1)] },
+  // last month: 10 calendars at a discount
+  { id: "o2", ordered_on: "2026-11-15", customer: null, items: [item("cal", "Wall calendar A3", 10, 330, 207.52)] },
+  // March: 40 sticker sheets, logged before the stickers could be costed
+  { id: "o3", ordered_on: "2026-03-02", customer: "Ben", items: [item("stk", "Sticker sheet A4", 40, 55, null)] },
+  // 12 months ago: outside the last 12 months
+  { id: "o4", ordered_on: "2025-12-05", customer: null, items: [item("card", "Laminated photo card A3", 3, 120, 28.32)] },
+  // January: a product since deleted, kept under its name
+  { id: "o5", ordered_on: "2026-01-10", customer: null, items: [item(null, "Bookmark set", 2, 120, 28.32)] },
+];
+
+describe("lines and orders", () => {
+  it("each line is quantity × price, rounded to the centavo", () => {
+    expect(lineRevenue({ quantity: 20, unit_price: 350 })).toBe(7000);
+    expect(lineRevenue({ quantity: 3, unit_price: 33.333 })).toBe(100);
+    expect(lineCost({ quantity: 20, unit_cost: 207.52 })).toBe(4150.4);
+    expect(lineCost({ quantity: 20, unit_cost: null })).toBeNull();
+  });
+
+  it("an order's sales, profit and pieces", () => {
+    // 7,000 + 300 sales; 4,150.40 + 125.50 cost
+    expect(orderTotals(orders[0])).toEqual({ revenue: 7300, profit: 3024.1, orders: 1, pieces: 25, uncostedPieces: 0, margin: 3024.1 / 7300 });
+  });
+
+  it("pieces with no cost yet count in sales but are left out of profit", () => {
+    expect(orderTotals(orders[2])).toEqual({ revenue: 2200, profit: 0, orders: 1, pieces: 40, uncostedPieces: 40, margin: null });
+  });
+});
+
+describe("totals for a period", () => {
+  it("all time", () => {
+    const t = summarize(orders);
+    expect(t.revenue).toBe(13400); // 7,300 + 3,300 + 2,200 + 360 + 240
+    expect(t.profit).toBe(4707.3); // 11,200 costed sales − 6,492.70 cost
+    expect(t.orders).toBe(5);
+    expect(t.pieces).toBe(80);
+    expect(t.uncostedPieces).toBe(40);
+    expect(t.margin).toBeCloseTo(4707.3 / 11200, 10);
+  });
+
+  it("this month and the last 12 months end today", () => {
+    expect(inPeriod(orders, "month", TODAY).map((o) => o.id)).toEqual(["o1"]);
+    expect(inPeriod(orders, "year", TODAY).map((o) => o.id)).toEqual(["o1", "o2", "o3", "o5"]);
+    expect(inPeriod(orders, "all", TODAY)).toHaveLength(5);
+    const year = summarize(inPeriod(orders, "year", TODAY));
+    expect(year.revenue).toBe(13040);
+    expect(year.profit).toBe(4432.26); // 3,024.10 + 1,224.80 + 183.36
+  });
+
+  it("this month against last month", () => {
+    expect(monthOverMonth(orders, TODAY)).toEqual({ current: 7300, previous: 3300, change: 4000 });
+    expect(monthOverMonth(orders, "2026-11-20")).toEqual({ current: 3300, previous: 0, change: 3300 });
+  });
+});
+
+describe("months", () => {
+  it("12 months ending this month, quiet months at zero", () => {
+    const s = monthlySeries(orders, TODAY);
+    expect(s).toHaveLength(12);
+    expect(s[0]).toEqual({ key: "2026-01", label: "Jan", revenue: 240, profit: 183.36, orders: 1, pieces: 2 });
+    expect(s[1]).toEqual({ key: "2026-02", label: "Feb", revenue: 0, profit: 0, orders: 0, pieces: 0 });
+    expect(s[2].revenue).toBe(2200);
+    expect(s[10]).toMatchObject({ key: "2026-11", revenue: 3300, profit: 1224.8 });
+    expect(s[11]).toMatchObject({ key: "2026-12", label: "Dec", revenue: 7300, profit: 3024.1 });
+  });
+
+  it("best months by sales", () => {
+    expect(bestMonths(orders).map((m) => [m.key, m.revenue])).toEqual([
+      ["2026-12", 7300],
+      ["2026-11", 3300],
+      ["2026-03", 2200],
+    ]);
+    expect(bestMonths(orders, 10)).toHaveLength(5);
+    expect(bestMonths([])).toEqual([]);
+  });
+
+  it("month keys and names", () => {
+    expect(addMonths("2026-01", -1)).toBe("2025-12");
+    expect(addMonths("2025-12", 1)).toBe("2026-01");
+    expect(addMonths("2026-12", -11)).toBe("2026-01");
+    expect(monthLabel("2026-03")).toBe("Mar");
+    expect(monthLabel("2026-03", true)).toBe("March 2026");
+    expect(dayLabel("2026-03-14")).toBe("14 March 2026");
+    expect(localToday(new Date(2026, 2, 5, 23, 30))).toBe("2026-03-05");
+  });
+});
+
+describe("most popular products", () => {
+  it("most pieces first, with sales, profit and share", () => {
+    const p = productSales(orders);
+    expect(p.map((x) => [x.name, x.pieces, x.revenue, x.profit, x.orders])).toEqual([
+      ["Sticker sheet A4", 45, 2500, 174.5, 2], // 5 costed (300 − 125.50) + 40 not costed yet
+      ["Wall calendar A3", 30, 10300, 4074.4, 2], // 2,849.60 + 1,224.80
+      ["Laminated photo card A3", 3, 360, 275.04, 1],
+      ["Bookmark set", 2, 240, 183.36, 1],
+    ]);
+    expect(p[0].share).toBeCloseTo(45 / 80, 10);
+    expect(p.reduce((a, x) => a + x.share, 0)).toBeCloseTo(1, 10);
+  });
+
+  it("a renamed product is shown under its latest name", () => {
+    const renamed: Order[] = [
+      { id: "a", ordered_on: "2026-01-01", customer: null, items: [item("cal", "Calendar", 1, 300, 200)] },
+      { id: "b", ordered_on: "2026-02-01", customer: null, items: [item("cal", "Wall calendar A3", 1, 300, 200)] },
+    ];
+    expect(productSales(renamed).map((x) => [x.name, x.pieces])).toEqual([["Wall calendar A3", 2]]);
+  });
+});
+
+describe("the order list", () => {
+  it("newest first, then by when it was logged", () => {
+    const same = [
+      { ...orders[1], id: "early", created_at: "2026-11-15T01:00:00Z" },
+      { ...orders[1], id: "late", created_at: "2026-11-15T09:00:00Z" },
+      orders[0],
+    ];
+    expect(sortOrders(same).map((o) => o.id)).toEqual(["o1", "late", "early"]);
+  });
+
+  it("names what was in each order", () => {
+    expect(itemsSummary(orders[0])).toBe("Wall calendar A3 × 20, Sticker sheet A4 × 5");
+  });
+});
+
+describe("the chart axis", () => {
+  it("tops out at a clean number at or above the best month", () => {
+    expect(niceMax(7300)).toBe(10000);
+    expect(niceMax(4100)).toBe(5000);
+    expect(niceMax(2200)).toBe(2500);
+    expect(niceMax(1000)).toBe(1000);
+    expect(niceMax(0)).toBe(1000);
+  });
+
+  it("writes ticks in full under ₱10,000 and compact from there", () => {
+    expect(axisMoney(2500, 5000)).toBe("₱2,500");
+    expect(axisMoney(5000, 10000)).toBe("₱5K");
+    expect(axisMoney(12500, 25000)).toBe("₱12.5K");
+    expect(axisMoney(0, 25000)).toBe("₱0");
+  });
+});

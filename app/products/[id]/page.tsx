@@ -3,6 +3,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useReady } from "@/components/AppProvider";
 import { Breakdown } from "@/components/Breakdown";
+import { OrderSheet } from "@/components/OrderSheet";
 import { ErrorText, Screen, TopBar } from "@/components/ui";
 import type { Delivery } from "@/lib/calc";
 import { deleteProduct, signedPhotoUrls, updateProductFields } from "@/lib/data";
@@ -26,6 +27,7 @@ function ProductView() {
   const [local, setLocal] = useState(saved);
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
+  const [logging, setLogging] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => setLocal(saved), [saved]);
@@ -81,6 +83,9 @@ function ProductView() {
             <span>A material, printer or ink price this product used was changed or removed. Open the recipe to pick a new one.</span>
           </div>
         )}
+        <button type="button" className="btn" onClick={() => setLogging(true)}>
+          Log an order of this
+        </button>
         <label className="row" style={{ minHeight: 48 }}>
           <input
             type="checkbox"
@@ -133,6 +138,7 @@ function ProductView() {
           Delete product
         </button>
       </div>
+      {logging && <OrderSheet startWith={saved} onClose={() => setLogging(false)} />}
     </div>
   );
 }
