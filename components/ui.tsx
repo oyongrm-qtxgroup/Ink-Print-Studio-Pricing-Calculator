@@ -3,7 +3,9 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { marginLevel, percent } from "@/lib/calc";
+import type { LibraryFilter } from "@/lib/library";
 import { useApp } from "./AppProvider";
+import { Icon, type IconName } from "./icons";
 
 /** Gate for signed-in screens: waits for data, sends to sign-in or first-run setup. */
 export function Screen({
@@ -39,7 +41,7 @@ export function Screen({
     return (
       <div className="app">
         <div className="loading" role="status">
-          <span className="spinner" aria-hidden="true" />
+          <Spinner />
           <span className="sr-only">Loading</span>
         </div>
       </div>
@@ -60,7 +62,7 @@ export function TopBar({ title, aside, back }: { title: React.ReactNode; aside?:
             aria-label="Back"
             onClick={() => (typeof back === "string" ? router.push(back) : back())}
           >
-            ‹ Back
+            <Icon name="back" strokeWidth={2.25} />
           </button>
         )}
         <h1>{title}</h1>
@@ -72,19 +74,63 @@ export function TopBar({ title, aside, back }: { title: React.ReactNode; aside?:
 
 export function Tabs() {
   const path = usePathname();
-  const tabs = [
-    { href: "/", label: "Products", match: (p: string) => p === "/" || p.startsWith("/products") },
-    { href: "/materials", label: "Materials", match: (p: string) => p.startsWith("/materials") || p.startsWith("/machines") || p.startsWith("/printers") },
-    { href: "/settings", label: "Settings", match: (p: string) => p.startsWith("/settings") },
+  const tabs: { href: string; label: string; icon: IconName; match: (p: string) => boolean }[] = [
+    { href: "/", label: "Products", icon: "products", match: (p) => p === "/" || p.startsWith("/products") },
+    { href: "/materials", label: "Materials", icon: "materials", match: (p) => p.startsWith("/materials") || p.startsWith("/machines") || p.startsWith("/printers") },
+    { href: "/settings", label: "Settings", icon: "settings", match: (p) => p.startsWith("/settings") },
   ];
   return (
     <nav className="tabs" aria-label="Main">
       {tabs.map((t) => (
         <Link key={t.href} href={t.href} aria-current={t.match(path) ? "page" : undefined}>
+          <Icon name={t.icon} strokeWidth={t.match(path) ? 2 : 1.75} />
           {t.label}
         </Link>
       ))}
     </nav>
+  );
+}
+
+/** Loading: a registration mark turning. */
+export function Spinner() {
+  return (
+    <span className="spinner" aria-hidden="true">
+      <Icon name="registration" size={40} strokeWidth={2} />
+    </span>
+  );
+}
+
+type Kind = Exclude<LibraryFilter, "all"> | "all";
+
+/** A small process-color patch for a kind of thing in the library. */
+export function Swatch({ kind, size }: { kind: Kind; size?: "sm" | "md" }) {
+  const cls = `swatch ${kind}${size ? ` ${size}` : ""}`;
+  if (kind === "all") {
+    return (
+      <span className={cls} aria-hidden="true">
+        <i />
+        <i />
+        <i />
+        <i />
+      </span>
+    );
+  }
+  if (kind === "machines") {
+    return (
+      <span className={cls} aria-hidden="true">
+        <Icon name="registration" size={size === "sm" ? 12 : 16} strokeWidth={2.5} />
+      </span>
+    );
+  }
+  return <span className={cls} aria-hidden="true" />;
+}
+
+/** The tile at the head of a row: the kind's tint with a glyph. */
+export function Tile({ kind, icon, small }: { kind: Exclude<Kind, "all">; icon: IconName; small?: boolean }) {
+  return (
+    <span className={`tile ${kind}${small ? " sm" : ""}`} aria-hidden="true">
+      <Icon name={icon} size={small ? 18 : 22} strokeWidth={small ? 2 : 1.75} />
+    </span>
   );
 }
 

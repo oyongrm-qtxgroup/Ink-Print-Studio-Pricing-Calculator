@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useReady } from "@/components/AppProvider";
+import { Icon, productIcon } from "@/components/icons";
 import { MarginPill, Screen, Tabs, TopBar } from "@/components/ui";
 import { averageMargin, marginLevel, peso, percent } from "@/lib/calc";
 import { signedPhotoUrls } from "@/lib/data";
@@ -28,6 +29,17 @@ function Products() {
     [products, library],
   );
   const avg = averageMargin(rows.map((r) => r.margin));
+  const levels = rows.map((r) => (r.margin === null ? "none" : marginLevel(r.margin)));
+  const healthy = levels.filter((l) => l === "good").length;
+  const thin = levels.filter((l) => l === "warn" || l === "bad").length;
+  const waiting = levels.filter((l) => l === "none").length;
+  const stripNote = [
+    healthy ? `${healthy} at 30% or more` : "",
+    thin ? `${thin} under 30%` : "",
+    waiting ? `${waiting} still waiting for answers` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   const firstPhotos = useMemo(() => products.map((p) => p.photos[0]).filter(Boolean), [products]);
   useEffect(() => {
@@ -39,15 +51,27 @@ function Products() {
       <TopBar title="Products" aside={`${products.length} saved`} />
       <div className="body">
         {products.length > 0 && (
-          <div className="stat">
-            <span>Average margin</span>
-            <b className={avg === null ? "" : `text-${marginLevel(avg)}`} data-testid="average-margin">
-              {percent(avg)}
-            </b>
-          </div>
+          <section className="margin-card" aria-label="Average margin">
+            <div className="r">
+              <span>Average margin</span>
+              <b className={avg === null ? "" : `text-${marginLevel(avg)}`} data-testid="average-margin">
+                {percent(avg)}
+              </b>
+            </div>
+            {/* One patch per product, in list order, colored by its margin. */}
+            <div className="margin-strip" aria-hidden="true">
+              {levels.map((l, i) => (
+                <i key={i} className={l} />
+              ))}
+            </div>
+            <small>One patch per product: {stripNote}</small>
+          </section>
         )}
         {products.length === 0 ? (
           <div className="empty">
+            <span className="tile paper" aria-hidden="true">
+              <Icon name="paper" size={28} />
+            </span>
             <h2>No products yet</h2>
             <p>Add your first product with photos or by hand. Its profit is worked out from your saved prices.</p>
           </div>
@@ -60,18 +84,24 @@ function Products() {
                   {thumb ? (
                     <img className="sw" src={thumb} alt="" />
                   ) : (
-                    <i className={`sw ${margin === null ? "none" : marginLevel(margin)}`} aria-hidden="true" />
+                    <span className="sw" aria-hidden="true">
+                      <Icon name={productIcon(p.product_type)} />
+                    </span>
                   )}
                   <div>
                     <span className="nm">
                       {p.name}
                       {p.is_template && <span className="tag">Template</span>}
                     </span>
-                    <small>
-                      {cost !== null
-                        ? `${peso(cost)} cost · ${p.selling_price != null ? `${peso(p.selling_price)} price` : "no price"}`
-                        : `${gaps} ${gaps === 1 ? "answer" : "answers"} needed`}
-                    </small>
+                    {cost !== null ? (
+                      <small>
+                        Costs {peso(cost)}, {p.selling_price != null ? `sells for ${peso(p.selling_price)}` : "no price yet"}
+                      </small>
+                    ) : (
+                      <small className="text-warn" style={{ fontWeight: 500 }}>
+                        {gaps} {gaps === 1 ? "answer" : "answers"} needed
+                      </small>
+                    )}
                   </div>
                   <MarginPill margin={margin} />
                 </Link>

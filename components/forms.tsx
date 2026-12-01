@@ -299,7 +299,7 @@ function InkBottles({ inks, onChange, mlFullA4 }: { inks: InkDraft[]; onChange: 
 }
 
 /** A small color swatch for well-known ink names. */
-function inkSwatch(name: string): string {
+export function inkSwatch(name: string): string {
   const n = name.toLowerCase();
   if (isBlackInk(n)) return "var(--key)";
   if (n.includes("light cyan")) return "#7fd3ee";

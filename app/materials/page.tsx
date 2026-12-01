@@ -3,8 +3,9 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef } from "react";
 import { useReady } from "@/components/AppProvider";
-import { COLOR_LABEL } from "@/components/forms";
-import { Screen, Tabs, TopBar } from "@/components/ui";
+import { COLOR_LABEL, inkSwatch } from "@/components/forms";
+import { CATEGORY_ICON, MACHINE_ICON } from "@/components/icons";
+import { Screen, Swatch, Tabs, Tile, TopBar } from "@/components/ui";
 import { money, peso, rate, shopOverheadPerMinute } from "@/lib/calc";
 import { pricePerMl } from "@/lib/ink";
 import { CATEGORY_ORDER, FILTER_LABEL, libraryGroups, materialsHref, parseFilter, withFilter, type LibraryFilter } from "@/lib/library";
@@ -54,6 +55,7 @@ function Materials() {
               aria-pressed={filter === g.key}
               onClick={() => router.replace(materialsHref(g.key), { scroll: false })}
             >
+              <Swatch kind={g.key} />
               {g.label}{" "}
               <span className="count">{g.count}</span>
             </button>
@@ -84,6 +86,7 @@ function Materials() {
             if (filter === "all") return null;
             return (
               <div key={cat} className="empty" data-testid="filter-empty">
+                <Tile kind={cat} icon={CATEGORY_ICON[cat]} />
                 <h2>No {CATEGORY_LABEL[cat].toLowerCase()} yet</h2>
                 <p>Add the {CATEGORY_LABEL[cat].toLowerCase()} you buy, with its pack price and pack size.</p>
                 <Link className="btn small" href={withFilter("/materials/new", filter, { category: cat })}>
@@ -94,19 +97,23 @@ function Materials() {
           }
           return (
             <section key={cat} className="stack" style={{ gap: 0 }} aria-label={CATEGORY_LABEL[cat]}>
-              <h2 className="section-title">{CATEGORY_LABEL[cat]}</h2>
+              <h2 className="section-title">
+                <Swatch kind={cat} size="md" />
+                {CATEGORY_LABEL[cat]}
+              </h2>
               <div className="list">
                 {items.map((m) => (
-                  <Link key={m.id} href={withFilter(`/materials/${m.id}`, filter)} className="item two">
+                  <Link key={m.id} href={withFilter(`/materials/${m.id}`, filter)} className="item tiled">
+                    <Tile kind={cat} icon={CATEGORY_ICON[cat]} />
                     <div>
                       <span className="nm">{m.name}</span>
                       <small>
-                        {m.category === "paper" ? `${m.paper_size} · ` : ""}pack of {money(m.pack_size).replace(/\.00$/, "")} at{" "}
-                        {peso(m.pack_price)}
+                        {m.category === "paper" ? `${m.paper_size}, ` : ""}
+                        {money(m.pack_size).replace(/\.00$/, "")} in a pack for {peso(m.pack_price)}
                       </small>
                     </div>
-                    <span className="num">
-                      {peso(materialUnitPrice(m))} / {m.category === "paper" ? "sheet" : "pc"}
+                    <span className="price">
+                      <b>{peso(materialUnitPrice(m))}</b> <small>{m.category === "paper" ? "a sheet" : "each"}</small>
                     </span>
                   </Link>
                 ))}
@@ -117,19 +124,23 @@ function Materials() {
 
         {shows("machines") && (
           <section className="stack" style={{ gap: 0 }} aria-label="Machines">
-            <h2 className="section-title">Machines</h2>
+            <h2 className="section-title">
+              <Swatch kind="machines" size="md" />
+              Machines
+            </h2>
             <div className="list">
               {machines.map((m) => (
-                <Link key={m.id} href={withFilter(`/machines/${m.id}`, filter)} className="item two">
+                <Link key={m.id} href={withFilter(`/machines/${m.id}`, filter)} className="item tiled top-align">
+                  <Tile kind="machines" icon={MACHINE_ICON[m.kind]} />
                   <div>
                     <span className="nm">{m.name}</span>
                     <small>
                       {MACHINE_KIND_LABEL[m.kind]}
-                      {m.watts != null ? ` · ${money(m.watts).replace(/\.00$/, "")} W` : " · power not set"}
+                      {m.watts != null ? `, ${money(m.watts).replace(/\.00$/, "")} W` : ", power not set"}
                     </small>
                     <MachineDetails machine={m} />
                   </div>
-                  <span className="num">{wearLabel(m)}</span>
+                  <WearPrice machine={m} />
                 </Link>
               ))}
               {machines.length === 0 && <p className="help">No machines yet. Add your printers, laminator, cutting machine and others.</p>}
@@ -139,43 +150,62 @@ function Materials() {
 
         {shows("shop") && (
           <section className="stack" style={{ gap: 0 }} aria-label={FILTER_LABEL.shop}>
-            <h2 className="section-title">{FILTER_LABEL.shop}</h2>
+            <h2 className="section-title">
+              <Swatch kind="shop" size="md" />
+              {FILTER_LABEL.shop}
+            </h2>
             <div className="list">
-              <Link href="/settings" className="item two">
+              <Link href="/settings" className="item tiled">
+                <Tile kind="shop" icon="clock" />
                 <div>
                   <span className="nm">My time</span>
                   <small>what an hour is worth</small>
                 </div>
-                <span className="num">{peso(s.hour_value ?? 0)} / hr</span>
+                <span className="price">
+                  <b>{peso(s.hour_value ?? 0)}</b> <small>an hour</small>
+                </span>
               </Link>
-              <Link href="/settings" className="item two">
+              <Link href="/settings" className="item tiled">
+                <Tile kind="shop" icon="shop" />
                 <div>
                   <span className="nm">Shop overhead</span>
                   <small>
                     {peso(s.monthly_overhead ?? 0)} a month ÷ {s.hours_per_month} hours
                   </small>
                 </div>
-                <span className="num">
-                  ₱{rate(shopOverheadPerMinute(s.monthly_overhead ?? 0, s.hours_per_month ?? 0))} / min
+                <span className="price">
+                  <b>₱{rate(shopOverheadPerMinute(s.monthly_overhead ?? 0, s.hours_per_month ?? 0))}</b> <small>a minute</small>
                 </span>
               </Link>
               {wearMonth > 0 && (
-                <div className="item two" data-testid="machine-wear-total">
+                <div className="item tiled" data-testid="machine-wear-total">
+                  <Tile kind="shop" icon="wear" />
                   <div>
                     <span className="nm">Machine wear</span>
                     <small>
                       {peso(wearMonth)} a month ÷ {s.hours_per_month} hours
                     </small>
                   </div>
-                  <span className="num">₱{rate(shopOverheadPerMinute(wearMonth, s.hours_per_month ?? 0))} / min</span>
+                  <span className="price">
+                    <b>₱{rate(shopOverheadPerMinute(wearMonth, s.hours_per_month ?? 0))}</b> <small>a minute</small>
+                  </span>
                 </div>
               )}
-              <Link href="/settings" className="item two">
+              <Link href="/settings" className="item tiled">
+                <Tile kind="shop" icon="power" />
                 <div>
                   <span className="nm">Electricity</span>
                   <small>from your latest bill</small>
                 </div>
-                <span className="num">{s.electricity_rate != null ? `₱${rate(s.electricity_rate)} / kWh` : "not set"}</span>
+                <span className="price">
+                  {s.electricity_rate != null ? (
+                    <>
+                      <b>₱{rate(s.electricity_rate)}</b> <small>a kWh</small>
+                    </>
+                  ) : (
+                    <small>not set</small>
+                  )}
+                </span>
               </Link>
             </div>
           </section>
@@ -193,9 +223,16 @@ function Materials() {
   );
 }
 
-function wearLabel(m: Machine): string {
-  if (m.wear_mode === "years") return `${peso(machineMonthlyWear(m))} / mo`;
-  return `₱${rate(printerWear(m))} / side`;
+function WearPrice({ machine: m }: { machine: Machine }) {
+  return m.wear_mode === "years" ? (
+    <span className="price">
+      <b>{peso(machineMonthlyWear(m))}</b> <small>a month</small>
+    </span>
+  ) : (
+    <span className="price">
+      <b>₱{rate(printerWear(m))}</b> <small>wear a side</small>
+    </span>
+  );
 }
 
 function MachineDetails({ machine: m }: { machine: Machine }) {
@@ -204,9 +241,9 @@ function MachineDetails({ machine: m }: { machine: Machine }) {
   if (m.wear_mode === "years") lines.push(`${peso(m.printer_price ?? 0)} over ${money(m.years ?? 0).replace(/\.00$/, "")} years`);
   else if (m.wear_mode === "lifetime") lines.push(`Wear ${peso(m.printer_price ?? 0)} ÷ ${money(m.lifetime_pages ?? 0).replace(/\.00$/, "")} pages`);
   else lines.push("Wear set per side");
+  const inks = m.kind === "printer" && m.ink_mode === "bottles" ? inksOf(library, m.id) : [];
   if (m.kind === "printer") {
     if (m.ink_mode === "bottles") {
-      const inks = inksOf(library, m.id);
       lines.push(
         inks.length
           ? `${inks.length} inks: ${inks.map((i) => `${i.name} ₱${rate(pricePerMl(i))}/ml`).join(", ")}`
@@ -220,6 +257,13 @@ function MachineDetails({ machine: m }: { machine: Machine }) {
   }
   return (
     <>
+      {inks.length > 0 && (
+        <span className="ink-dots" aria-hidden="true">
+          {inks.map((i) => (
+            <i key={i.id} style={{ background: inkSwatch(i.name) }} />
+          ))}
+        </span>
+      )}
       {lines.map((l) => (
         <small key={l}>{l}</small>
       ))}

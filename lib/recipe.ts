@@ -268,7 +268,13 @@ function resolve(raw: Product, lib: Library): { input: CostInput | null; missing
     } else {
       if (part.quantity == null) missing.push({ type: "part_quantity", part: i });
       if (material && part.quantity != null) {
-        parts.push({ kind: "component", label: part.label, quantity: Number(part.quantity), unitPrice: materialUnitPrice(material) });
+        parts.push({
+          kind: "component",
+          label: part.label,
+          quantity: Number(part.quantity),
+          unitPrice: materialUnitPrice(material),
+          category: material.category,
+        });
       }
     }
   });

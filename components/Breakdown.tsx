@@ -2,9 +2,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { deliveryCost, marginLevel, money, orderProfit, peso, percent } from "@/lib/calc";
 import { costProduct } from "@/lib/recipe";
-import type { Library, Product } from "@/lib/types";
+import type { Category, Library, Product } from "@/lib/types";
 import type { Delivery } from "@/lib/calc";
-import { Chip, MarginPill, Stepper } from "./ui";
+import { Chip, MarginPill, Stepper, Swatch } from "./ui";
+
+const KINDS: string[] = ["paper", "binding", "extra", "packaging"];
+/** The process-color patch for a breakdown line's kind of material. */
+function KindSwatch({ category }: { category?: string }) {
+  return category && KINDS.includes(category) ? <Swatch kind={category as Category} size="sm" /> : null;
+}
 
 function sliderRange(cost: number, price: number) {
   const step = Math.max(price, cost) < 100 ? 1 : 5;
@@ -53,7 +59,7 @@ export function Breakdown({
     <div className="stack" style={{ gap: 16 }} data-testid="breakdown">
       <div className={`hero${level === "good" ? "" : ` ${level}`}`}>
         <div>
-          <span className="label">Profit</span>
+          <span className="label">Profit per piece</span>
           <b data-testid="profit">{peso(result.profit)}</b>
         </div>
         <div className="right">
@@ -88,7 +94,10 @@ export function Breakdown({
           p.kind === "printed" ? (
             <div key={i} className="stack" style={{ gap: 2 }}>
               <div className="r sub">
-                <span>{p.label}</span>
+                <span>
+                  <KindSwatch category={p.category} />
+                  {p.label}
+                </span>
                 <span>{money(p.total)}</span>
               </div>
               {p.lines.map((l) => (
@@ -100,7 +109,10 @@ export function Breakdown({
             </div>
           ) : (
             <div key={i} className="r sub">
-              <span>{p.label}, {p.lines[0].detail}</span>
+              <span>
+                <KindSwatch category={p.category} />
+                {p.label}, {p.lines[0].detail}
+              </span>
               <span>{money(p.total)}</span>
             </div>
           ),

@@ -31,6 +31,8 @@ export interface ComponentPartCost {
   label: string;
   quantity: number;
   unitPrice: number;
+  /** The kind of material (binding, extras, packaging), for its color in the breakdown. */
+  category?: string;
 }
 
 export type PartCost = PrintedPartCost | ComponentPartCost;
@@ -66,6 +68,8 @@ export interface Line {
 export interface PartBreakdown {
   label: string;
   kind: PartCost["kind"];
+  /** Printed parts are paper; other parts carry their material's kind. */
+  category?: string;
   lines: Line[];
   total: number;
 }
@@ -212,14 +216,14 @@ export function costBreakdown(input: CostInput): CostBreakdown {
           amount: round2(sides * part.inkCostPerSide),
         },
       ];
-      return { label: part.label, kind: part.kind, lines, total: sumMoney(lines.map((l) => l.amount)) };
+      return { label: part.label, kind: part.kind, category: "paper", lines, total: sumMoney(lines.map((l) => l.amount)) };
     }
     const line: Line = {
       label: part.label,
       detail: `${qty(part.quantity)} × ${rate(part.unitPrice)}`,
       amount: round2(part.quantity * part.unitPrice),
     };
-    return { label: part.label, kind: part.kind, lines: [line], total: line.amount };
+    return { label: part.label, kind: part.kind, category: part.category, lines: [line], total: line.amount };
   });
 
   const materials = sumMoney(parts.map((p) => p.total));

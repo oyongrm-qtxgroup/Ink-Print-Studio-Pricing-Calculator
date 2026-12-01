@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useReady } from "@/components/AppProvider";
-import { Screen } from "@/components/ui";
+import { Screen, Spinner } from "@/components/ui";
 import type { DraftResponse } from "@/lib/ai/schema";
 import { buildDraft, manualDraftWithPhotos } from "@/lib/ai/validate";
 import { uploadPhoto } from "@/lib/data";
@@ -140,7 +140,7 @@ function Scan() {
       <div className="cam" aria-busy="true">
         <div className="spacer" />
         <div className="working" role="status">
-          <span className="spinner" aria-hidden="true" />
+          <Spinner />
           <b>{phase === "uploading" ? "Saving your photos…" : "Reading your photos…"}</b>
           <span style={{ opacity: 0.8 }}>
             {phase === "reading" ? "The AI is listing the parts. This takes a few seconds." : `${shots.length} photo${shots.length === 1 ? "" : "s"}`}
@@ -171,7 +171,9 @@ function Scan() {
         {camera !== "live" && (
           <div className="idle">
             {camera === "starting" ? (
-              <span className="spinner" aria-label="Starting camera" />
+              <span role="img" aria-label="Starting camera">
+                <Spinner />
+              </span>
             ) : (
               <>
                 <b>Tap the round button to take a photo</b>

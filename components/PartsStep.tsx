@@ -21,7 +21,8 @@ import {
 } from "@/lib/types";
 import { useApp } from "./AppProvider";
 import { COLOR_LABEL, ElectricityRateInput, InkCostInput, MachineForm, MaterialForm, SizeChips } from "./forms";
-import { AmountInput, Chip, ErrorText, Sheet, Stepper } from "./ui";
+import { Icon } from "./icons";
+import { AmountInput, Chip, ErrorText, Sheet, Stepper, Swatch, Tile } from "./ui";
 
 export const PRODUCT_TYPES = ["Calendar", "Sticker sheet", "Invitation set", "Greeting card", "Planner", "Notebook", "Photo print", "Other"];
 const SHEET_CHIPS = [1, 2, 4, 6, 12, 24];
@@ -261,6 +262,7 @@ export function PartsStep({
           <div className="chips">
             {printers.map((pr) => (
               <Chip key={pr.id} on={part.printer_id === pr.id} onClick={() => setPart(part.key, { printer_id: pr.id })}>
+                <Icon name="printer" size={18} />
                 {pr.name}
               </Chip>
             ))}
@@ -273,8 +275,9 @@ export function PartsStep({
         return (
           <section key={part.key} className="part" aria-label={part.label || "Printed part"} data-testid="printed-part">
             <div className="part-head">
+              <Tile kind="paper" icon="paper" small />
               <input
-                className="label"
+                className="part-title"
                 aria-label="Part name"
                 value={part.label}
                 maxLength={80}
@@ -357,8 +360,13 @@ export function PartsStep({
 
       {/* ---------- binding, extras, packaging ---------- */}
       <section className="part" aria-label="Binding and extras">
-        <div className="part-head">
-          <span className="label">Binding and extras</span>
+        <div className="part-head" style={{ justifyContent: "flex-start" }}>
+          <span className="row" style={{ gap: 3 }} aria-hidden="true">
+            <Swatch kind="binding" size="md" />
+            <Swatch kind="extra" size="md" />
+            <Swatch kind="packaging" size="md" />
+          </span>
+          <span className="part-title">Binding and extras</span>
         </div>
         {components
           .filter((c) => !c.material_id)
@@ -392,6 +400,7 @@ export function PartsStep({
               const m = others.find((x) => x.id === c.material_id);
               return (
                 <Chip key={c.key} on ai={c.ai_fields.includes("material_id")} onClick={() => removePart(c.key)} label={`Remove ${m?.name ?? c.label}`}>
+                  {m && <Swatch kind={m.category} size="sm" />}
                   {m?.name ?? c.label}
                 </Chip>
               );
@@ -403,6 +412,7 @@ export function PartsStep({
                 key={m.id}
                 onClick={() => addPart({ ...newPart("component", m.name), material_id: m.id, quantity: 1 })}
               >
+                <Swatch kind={m.category} size="sm" />
                 {m.name}
               </Chip>
             ))}
@@ -450,8 +460,9 @@ export function PartsStep({
 
       {/* ---------- other machines (printers are chosen on each printed part) ---------- */}
       <section className="part" aria-label="Other machines used">
-        <div className="part-head">
-          <span className="label">Other machines used</span>
+        <div className="part-head" style={{ justifyContent: "flex-start" }}>
+          <Tile kind="machines" icon="registration" small />
+          <span className="part-title">Other machines used</span>
         </div>
         <p className="help">
           Tap each laminator, cutter, heat press or other machine this product runs on, then how many minutes it runs for one piece. Its

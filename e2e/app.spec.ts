@@ -124,9 +124,9 @@ test("first run: create the account and finish the guided setup", async () => {
 
   // Library shows what was entered, with derived unit prices
   await page.getByRole("link", { name: "Materials" }).click();
-  await expect(page.getByText("₱9.00 / sheet")).toBeVisible();
+  await expect(page.getByText("₱9.00 a sheet")).toBeVisible();
   await expect(page.getByText("Ink, full color A3 side: ₱4.20")).toBeVisible();
-  await expect(page.getByText("₱0.50 / min")).toBeVisible();
+  await expect(page.getByText("₱0.50 a minute")).toBeVisible();
 
   // Filter pills with counts: 1 paper, 1 printer, and 3 shop costs (no machine wears over years yet)
   const show = page.getByRole("group", { name: "Show" });
@@ -147,7 +147,7 @@ test("add a product by hand, with no photos and no AI", async () => {
   await addMaterial("Wire-o and hanger", "Binding", "600", "50");
   await addMaterial("Backing board", "Extras", "200", "25");
   await addMaterial("Sleeve", "Packaging", "500", "100");
-  await expect(page.getByText("₱12.00 / pc")).toBeVisible();
+  await expect(page.getByText("₱12.00 each")).toBeVisible();
 
   await page.goto("/");
   await page.getByRole("link", { name: "+ New product" }).click();
@@ -247,7 +247,7 @@ test("the breakdown matches the A3 calendar test case, and saves", async () => {
   await page.getByRole("button", { name: "Back", exact: true }).click();
   const list = page.getByTestId("product-list");
   await expect(list.getByText("Wall calendar A3")).toBeVisible();
-  await expect(list.getByText("₱207.52 cost · ₱350.00 price")).toBeVisible();
+  await expect(list.getByText("Costs ₱207.52, sells for ₱350.00")).toBeVisible();
   await expect(list.getByText("40.7%")).toBeVisible();
   await expect(list.getByText("Template")).toBeVisible();
   await expect(page.getByTestId("average-margin")).toHaveText("40.7%");
@@ -259,13 +259,13 @@ test("a library price change recalculates saved products", async () => {
   await page.getByLabel("Pack price").fill("780");
   await page.getByRole("button", { name: "Save material" }).click();
   await page.getByRole("link", { name: "Products" }).click();
-  await expect(page.getByTestId("product-list").getByText("₱224.42 cost · ₱350.00 price")).toBeVisible(); // 207.52 + 13 × 1.30
+  await expect(page.getByTestId("product-list").getByText("Costs ₱224.42, sells for ₱350.00")).toBeVisible(); // 207.52 + 13 × 1.30
   // put it back for the photo tests
   await page.getByRole("link", { name: "Materials" }).click();
   await page.getByRole("link", { name: /Gloss paper 200gsm A3/ }).click();
   await page.getByLabel("Pack price").fill("650");
   await page.getByRole("button", { name: "Save material" }).click();
-  await expect(page.getByText("₱6.50 / sheet")).toBeVisible();
+  await expect(page.getByText("₱6.50 a sheet")).toBeVisible();
 });
 
 test("photos to draft: three photos, mocked model reply, review and save", async () => {
@@ -491,7 +491,7 @@ test("machines: a six-ink printer, a laminator and electricity from the bill", a
   // Machine wear is shared across working minutes, so the calendar now carries
   // 12 min × ₱0.0495 = ₱0.59 of it: ₱207.52 → ₱208.11
   await page.getByRole("button", { name: "Back", exact: true }).click();
-  await expect(page.getByTestId("product-list").getByText("₱208.11 cost · ₱350.00 price").first()).toBeVisible();
+  await expect(page.getByTestId("product-list").getByText("Costs ₱208.11, sells for ₱350.00").first()).toBeVisible();
 });
 
 test("one product on two printers: each printer chosen once, counted once", async () => {
