@@ -1,6 +1,7 @@
 // Minimal service worker: makes the app installable and keeps the shell
 // available offline. Data always comes from the network, so prices are never stale.
-const SHELL = "ink-print-shell-v1";
+// Bump the version when the icons or other cached files change, so installed apps fetch them again.
+const SHELL = "ink-print-shell-v2";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(SHELL).then((c) => c.addAll(["/icons/icon-192.png", "/icons/icon-512.png"])));

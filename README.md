@@ -146,6 +146,17 @@ recorded on Linux and skipped elsewhere. After an intended change of look, run
 `npx playwright test --update-snapshots` on a fresh database, check the new
 images, and commit them.
 
+## App icon
+
+The installed app's icon comes from `brand/logo.png` (The Oyong's Ink & Print
+Studio badge). `python3 scripts/make-icons.py brand/logo.png .` makes every size:
+the badge on its own for Android and the browser tab, a maskable version with
+the badge inside Android's safe zone on the badge's navy, and the iPhone icon on
+navy (iOS shows no transparency). After changing them, bump `SHELL` in
+`public/sw.js` so installed copies fetch the new icons. Android updates the
+home-screen icon on its own; on an iPhone, remove it and add it to the home
+screen again.
+
 ## Database
 
 Migrations live in `supabase/migrations`. `scripts/sb-query.mjs` applies SQL
