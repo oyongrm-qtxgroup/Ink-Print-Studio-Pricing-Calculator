@@ -1,9 +1,11 @@
 """Make every app icon from one logo image.
 Usage, from the repo root: python3 scripts/make-icons.py brand/logo.png . [--bg #RRGGBB]
 Needs Pillow (pip install pillow). Then bump SHELL in public/sw.js so installed apps refresh.
-- icon-192 / icon-512 / app/icon.png: the badge on transparent, trimmed to it, small margin.
-- maskable-512: the badge inside Android's safe zone (inner 80% circle) on a solid background.
-- apple-touch-icon / app/apple-icon.png (180): iOS shows no transparency, so a solid background.
+- badge-192 / badge-512 / app/icon.png: the badge on transparent, trimmed to it, small margin.
+- badge-maskable-512: the badge inside Android's safe zone (inner 80% circle) on a solid background.
+- badge-apple-180 / app/apple-icon.png: iOS shows no transparency, so a solid background.
+When the logo changes, give the files new names (and update app/manifest.ts, app/layout.tsx and
+public/sw.js), so phones that stored the old icons cannot keep showing them.
 """
 import sys
 from PIL import Image, ImageChops
@@ -44,10 +46,10 @@ def on(size, scale, background):
     return canvas
 
 clear = (0, 0, 0, 0)
-on(192, 0.96, clear).save(f"{repo}/public/icons/icon-192.png", optimize=True)
-on(512, 0.96, clear).save(f"{repo}/public/icons/icon-512.png", optimize=True)
+on(192, 0.96, clear).save(f"{repo}/public/icons/badge-192.png", optimize=True)
+on(512, 0.96, clear).save(f"{repo}/public/icons/badge-512.png", optimize=True)
 on(192, 0.96, clear).save(f"{repo}/app/icon.png", optimize=True)
-on(512, 0.78, bg).convert("RGB").save(f"{repo}/public/icons/maskable-512.png", optimize=True)
-on(180, 0.9, bg).convert("RGB").save(f"{repo}/public/icons/apple-touch-icon.png", optimize=True)
+on(512, 0.78, bg).convert("RGB").save(f"{repo}/public/icons/badge-maskable-512.png", optimize=True)
+on(180, 0.9, bg).convert("RGB").save(f"{repo}/public/icons/badge-apple-180.png", optimize=True)
 on(180, 0.9, bg).convert("RGB").save(f"{repo}/app/apple-icon.png", optimize=True)
 print("background", "#%02X%02X%02X" % bg[:3])

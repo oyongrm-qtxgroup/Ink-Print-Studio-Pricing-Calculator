@@ -152,8 +152,11 @@ The installed app's icon comes from `brand/logo.png` (The Oyong's Ink & Print
 Studio badge). `python3 scripts/make-icons.py brand/logo.png .` makes every size:
 the badge on its own for Android and the browser tab, a maskable version with
 the badge inside Android's safe zone on the badge's navy, and the iPhone icon on
-navy (iOS shows no transparency). After changing them, bump `SHELL` in
-`public/sw.js` so installed copies fetch the new icons. Android updates the
+navy (iOS shows no transparency). When the logo changes, give the icon files
+new names (`public/icons/badge-*.png` today) and update `app/manifest.ts`,
+`app/layout.tsx` and `public/sw.js`: a phone that stored the old icons can
+then never show them for the new ones. The service worker asks the server for
+icons first and uses its stored copy only offline. Android updates the
 home-screen icon on its own; on an iPhone, remove it and add it to the home
 screen again.
 
