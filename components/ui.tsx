@@ -98,6 +98,7 @@ export function Tabs({ desktopOnly }: { desktopOnly?: boolean } = {}) {
   const path = usePathname();
   const tabs: { href: string; label: string; icon: IconName; match: (p: string) => boolean }[] = [
     { href: "/", label: "Products", icon: "products", match: (p) => p === "/" || p.startsWith("/products") },
+    { href: "/ideas", label: "Ideas", icon: "bulb", match: (p) => p.startsWith("/ideas") },
     { href: "/sales", label: "Sales", icon: "sales", match: (p) => p.startsWith("/sales") },
     { href: "/orders", label: "Orders", icon: "receipt", match: (p) => p.startsWith("/orders") },
     { href: "/materials", label: "Materials", icon: "materials", match: (p) => p.startsWith("/materials") || p.startsWith("/machines") || p.startsWith("/printers") },
