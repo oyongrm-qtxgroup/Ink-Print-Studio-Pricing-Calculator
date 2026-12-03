@@ -18,6 +18,9 @@ import {
   sortOrders,
   summarize,
   unpaid,
+  balanceDue,
+  ordersHref,
+  parseShow,
 } from "./sales";
 import type { Order, OrderItem } from "./types";
 
@@ -34,15 +37,15 @@ const TODAY = "2026-12-01";
 
 const orders: Order[] = [
   // this month: 20 calendars at full price and 5 sticker sheets
-  { id: "o1", ordered_on: "2026-12-01", customer: "Ana", paid: true, items: [item("cal", "Wall calendar A3", 20, 350, 207.52), item("stk", "Sticker sheet A4", 5, 60, 25.1)] },
+  { id: "o1", ordered_on: "2026-12-01", customer: "Ana", paid: true, down_payment: null, items: [item("cal", "Wall calendar A3", 20, 350, 207.52), item("stk", "Sticker sheet A4", 5, 60, 25.1)] },
   // last month: 10 calendars at a discount
-  { id: "o2", ordered_on: "2026-11-15", customer: null, paid: false, items: [item("cal", "Wall calendar A3", 10, 330, 207.52)] },
+  { id: "o2", ordered_on: "2026-11-15", customer: null, paid: false, down_payment: null, items: [item("cal", "Wall calendar A3", 10, 330, 207.52)] },
   // March: 40 sticker sheets, logged before the stickers could be costed
-  { id: "o3", ordered_on: "2026-03-02", customer: "Ben", paid: false, items: [item("stk", "Sticker sheet A4", 40, 55, null)] },
+  { id: "o3", ordered_on: "2026-03-02", customer: "Ben", paid: false, down_payment: null, items: [item("stk", "Sticker sheet A4", 40, 55, null)] },
   // 12 months ago: outside the last 12 months
-  { id: "o4", ordered_on: "2025-12-05", customer: null, paid: true, items: [item("card", "Laminated photo card A3", 3, 120, 28.32)] },
+  { id: "o4", ordered_on: "2025-12-05", customer: null, paid: true, down_payment: null, items: [item("card", "Laminated photo card A3", 3, 120, 28.32)] },
   // January: a product since deleted, kept under its name
-  { id: "o5", ordered_on: "2026-01-10", customer: null, paid: true, items: [item(null, "Bookmark set", 2, 120, 28.32)] },
+  { id: "o5", ordered_on: "2026-01-10", customer: null, paid: true, down_payment: null, items: [item(null, "Bookmark set", 2, 120, 28.32)] },
 ];
 
 describe("lines and orders", () => {
@@ -136,8 +139,8 @@ describe("most popular products", () => {
 
   it("a renamed product is shown under its latest name", () => {
     const renamed: Order[] = [
-      { id: "a", ordered_on: "2026-01-01", customer: null, paid: true, items: [item("cal", "Calendar", 1, 300, 200)] },
-      { id: "b", ordered_on: "2026-02-01", customer: null, paid: true, items: [item("cal", "Wall calendar A3", 1, 300, 200)] },
+      { id: "a", ordered_on: "2026-01-01", customer: null, paid: true, down_payment: null, items: [item("cal", "Calendar", 1, 300, 200)] },
+      { id: "b", ordered_on: "2026-02-01", customer: null, paid: true, down_payment: null, items: [item("cal", "Wall calendar A3", 1, 300, 200)] },
     ];
     expect(productSales(renamed).map((x) => [x.name, x.pieces])).toEqual([["Wall calendar A3", 2]]);
   });
@@ -167,13 +170,48 @@ describe("orders not paid yet", () => {
   });
 
   it("nothing owed when every order is paid", () => {
-    expect(unpaid(orders.map((o) => ({ ...o, paid: true })))).toEqual({ orders: [], amount: 0 });
-    expect(unpaid([])).toEqual({ orders: [], amount: 0 });
+    expect(unpaid(orders.map((o) => ({ ...o, paid: true })))).toEqual({ orders: [], amount: 0, downPayments: 0 });
+    expect(unpaid([])).toEqual({ orders: [], amount: 0, downPayments: 0 });
+  });
+
+  it("a down payment comes off what is owed; the order stays owed until it is paid", () => {
+    // o2: 10 × 330 = 3,300 with 1,000.50 down; o3: 2,200 with nothing paid
+    const partly = orders.map((o) => (o.id === "o2" ? { ...o, down_payment: 1000.5 } : o));
+    const owed = unpaid(partly);
+    expect(owed.orders.map((o) => o.id)).toEqual(["o2", "o3"]);
+    expect(balanceDue(partly[1])).toBe(2299.5);
+    expect(owed.amount).toBe(4499.5);
+    expect(owed.downPayments).toBe(1000.5);
+    // sales and profit are the same either way
+    expect(summarize(partly)).toEqual(summarize(orders));
+  });
+
+  it("nothing is due on a paid order, and never less than nothing", () => {
+    expect(balanceDue(orders[0])).toBe(0);
+    expect(balanceDue({ ...orders[0], paid: false })).toBe(7300);
+    // a down payment above the total (only possible from an old app) owes nothing, not a negative amount
+    expect(balanceDue({ ...orders[1], down_payment: 5000 })).toBe(0);
   });
 
   it("being unpaid changes no sales or profit figure", () => {
     const allPaid = orders.map((o) => ({ ...o, paid: true }));
     expect(summarize(orders)).toEqual(summarize(allPaid));
+  });
+});
+
+describe("which orders the Orders tab lists", () => {
+  it("reads the choice from the link, and falls back to the last 12 months", () => {
+    expect(parseShow("unpaid")).toBe("unpaid");
+    expect(parseShow("month")).toBe("month");
+    expect(parseShow("all")).toBe("all");
+    expect(parseShow(null)).toBe("year");
+    expect(parseShow("nonsense")).toBe("year");
+  });
+
+  it("links to each choice, the default without a query", () => {
+    expect(ordersHref("unpaid")).toBe("/orders?show=unpaid");
+    expect(ordersHref("month")).toBe("/orders?show=month");
+    expect(ordersHref("year")).toBe("/orders");
   });
 });
 

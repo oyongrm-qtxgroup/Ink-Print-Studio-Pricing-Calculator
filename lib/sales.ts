@@ -31,6 +31,19 @@ export const PERIOD_LABEL: Record<Period, string> = {
   all: "All time",
 };
 
+/** Which orders the Orders tab lists: those of a period, or every one with money still owed. */
+export type Show = Period | "unpaid";
+export const DEFAULT_SHOW: Show = "year";
+
+export function parseShow(v: string | null | undefined): Show {
+  return v === "unpaid" || (PERIODS as string[]).includes(v ?? "") ? (v as Show) : DEFAULT_SHOW;
+}
+
+/** The Orders tab, listing a given set of orders. */
+export function ordersHref(show: Show): string {
+  return show === DEFAULT_SHOW ? "/orders" : `/orders?show=${show}`;
+}
+
 /** Today on this device, as YYYY-MM-DD in its own time zone. */
 export function localToday(now: Date = new Date()): string {
   const p = (n: number) => String(n).padStart(2, "0");
@@ -189,7 +202,7 @@ export function productSales(orders: Order[]): ProductSales[] {
   const totalPieces = [...by.values()].reduce((a, g) => a + g.items.reduce((b, i) => b + i.quantity, 0), 0);
   return [...by.entries()]
     .map(([key, g]) => {
-      const t = summarize([{ id: key, ordered_on: g.latest, customer: null, paid: true, items: g.items }]);
+      const t = summarize([{ id: key, ordered_on: g.latest, customer: null, paid: true, down_payment: null, items: g.items }]);
       return {
         key,
         productId: g.productId,
@@ -212,10 +225,29 @@ export function monthOverMonth(orders: Order[], today: string): { current: numbe
   return { current, previous, change: sumMoney([current, -previous]) };
 }
 
-/** Orders the customer has not paid yet, newest first, and what they come to. */
-export function unpaid(orders: Order[]): { orders: Order[]; amount: number } {
+/** What is still owed on an order: nothing once it is paid, else its total less any down payment. */
+export function balanceDue(o: Order): number {
+  if (o.paid) return 0;
+  return Math.max(0, sumMoney([orderTotals(o).revenue, -(o.down_payment ?? 0)]));
+}
+
+export interface Unpaid {
+  /** Orders not paid in full (nothing paid yet, or a down payment only), newest first. */
+  orders: Order[];
+  /** What is still owed on them, after their down payments. */
+  amount: number;
+  /** The down payments already paid on them. */
+  downPayments: number;
+}
+
+/** Orders the customer has not paid in full yet, and what is still owed on them. */
+export function unpaid(orders: Order[]): Unpaid {
   const list = sortOrders(orders.filter((o) => !o.paid));
-  return { orders: list, amount: sumMoney(list.map((o) => orderTotals(o).revenue)) };
+  return {
+    orders: list,
+    amount: sumMoney(list.map(balanceDue)),
+    downPayments: sumMoney(list.map((o) => o.down_payment ?? 0)),
+  };
 }
 
 /** Newest first: by order date, then by when it was logged. */

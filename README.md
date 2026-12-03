@@ -56,21 +56,29 @@ the whole sheet. The selling price stays per piece. An order is printed by the
 sheet: 30 tags at 4 to a sheet take 8 sheets, and the paper for the 2 spaces
 left blank on the last sheet comes off the order's profit.
 
-**Sales.** The **Sales** tab logs each order: tap **+ Log an order** (or **Log an
-order of this** on a product), pick products from the dropdown, and type how many
-pieces of each and the price per piece (it starts at the product's price; change
-it for a discount or a bulk deal). The date starts at today and the customer's
-name is optional. The tab shows sales by month for the last 12 months, the best
-months, and, for this month, the last 12 months or all time: sales, profit,
-orders, pieces sold, the most popular products and the orders themselves. Tap an
-order to change or delete it.
+**Sales and orders.** Log each order with **+ Log an order** (on the **Sales**
+and **Orders** tabs, or **Log an order of this** on a product): pick products
+from the dropdown, and type how many pieces of each and the price per piece (it
+starts at the product's price; change it for a discount or a bulk deal). The
+date starts at today and the customer's name is optional. The **Sales** tab shows
+sales by month for the last 12 months, the best months, and, for this month, the
+last 12 months or all time: sales, profit, orders, pieces sold and the most
+popular products. The **Orders** tab, beside it, lists the orders themselves,
+newest first, for this month, the last 12 months or all time. Tap an order to
+change or delete it.
 
-**Paid or not paid yet.** Each order says whether the customer has paid. A new
-order starts as **Not paid yet**; tap **Paid** when it is (or open the order
-later, tap **Paid** and save). While anything is owed, the Sales tab says how
-much and from how many orders; **Show them** lists every unpaid order from any
-month, each tagged **Not paid**. Payment changes no sales or profit figure.
-Orders logged before this was added count as paid.
+**Paid, partly paid or not paid yet.** Each order says whether the customer has
+paid. A new order starts as **Not paid yet**. For a down payment, tap **Partly
+paid** and type what has been paid so far; the sheet shows what is left to pay.
+When more comes in, open the order and change the amount; tap **Paid** once it is
+all in. A down payment is always less than the order's total (all of it is
+**Paid**). While anything is owed, the Sales and Orders tabs say how much is
+still to collect (after down payments) and from how many orders; **Show them**,
+or the **Not paid** pill on the Orders tab, lists every order with money still
+owed, from any month, each tagged **Not paid** or **Partly paid** with what has
+been paid and what is left. Payment changes no sales or profit figure: a sale
+counts on the day it was ordered. Orders logged before payments were asked
+count as paid.
 
 Each order keeps what each product cost on the day it was logged, so a later
 price change never rewrites past profit. A product that still needs answers is

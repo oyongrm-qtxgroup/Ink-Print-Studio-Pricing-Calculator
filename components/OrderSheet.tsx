@@ -8,6 +8,9 @@ import type { Order, Product } from "@/lib/types";
 import { useApp } from "./AppProvider";
 import { AmountInput, Chip, ErrorText, Sheet } from "./ui";
 
+/** Not paid yet, partly paid (a down payment), or paid in full. */
+type Payment = "none" | "partly" | "paid";
+
 /** A product line while the order is being entered: the price may still be blank. */
 interface Line {
   key: string;
@@ -40,7 +43,9 @@ export function OrderSheet({
   const [date, setDate] = useState(order?.ordered_on ?? localToday());
   const [customer, setCustomer] = useState(order?.customer ?? "");
   // A new order starts as not paid yet, so one nobody marked still shows as owed.
-  const [paid, setPaid] = useState(order?.paid ?? false);
+  const [payment, setPayment] = useState<Payment>(order?.paid ? "paid" : order?.down_payment ? "partly" : "none");
+  /** Paid so far, when partly paid: the down payment, plus anything paid since. */
+  const [paidSoFar, setPaidSoFar] = useState<number | null>(order?.down_payment ?? null);
   const [lines, setLines] = useState<Line[]>(() =>
     order ? order.items.map((i) => ({ ...i })) : startWith ? [lineFor(startWith)] : [],
   );
@@ -58,7 +63,6 @@ export function OrderSheet({
     return p && library ? (costProduct(p, library).cost?.totalCost ?? null) : null;
   };
 
-  const ready = lines.length > 0 && lines.every((l) => (l.quantity ?? 0) >= 1 && l.unit_price != null) && /^\d{4}-\d{2}-\d{2}$/.test(date);
   const filled = lines.filter((l) => l.quantity && l.unit_price != null);
   const total = sumMoney(filled.map((l) => lineRevenue({ quantity: l.quantity!, unit_price: l.unit_price! })));
   const pieces = lines.reduce((a, l) => a + (l.quantity ?? 0), 0);
@@ -68,6 +72,12 @@ export function OrderSheet({
     ...costed.map((l) => -lineCost({ quantity: l.quantity!, unit_cost: costOf(l) })!),
   ]);
   const uncosted = filled.length - costed.length;
+  const linesReady = lines.length > 0 && lines.every((l) => (l.quantity ?? 0) >= 1 && l.unit_price != null);
+  // A down payment is something, and less than the whole total (all of it is Paid).
+  const paidSoFarOk = paidSoFar != null && paidSoFar > 0 && (!linesReady || paidSoFar < total);
+  const left = paidSoFar != null ? sumMoney([total, -paidSoFar]) : null;
+
+  const ready = linesReady && /^\d{4}-\d{2}-\d{2}$/.test(date) && (payment !== "partly" || paidSoFarOk);
 
   const set = (key: string, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
@@ -80,7 +90,8 @@ export function OrderSheet({
         id: order?.id ?? newKey(),
         ordered_on: date,
         customer: customer.trim() || null,
-        paid,
+        paid: payment === "paid",
+        down_payment: payment === "partly" ? paidSoFar : null,
         items: lines.map((l) => ({
           key: l.key,
           product_id: l.product_id,
@@ -235,14 +246,33 @@ export function OrderSheet({
       <div className="field" data-testid="payment">
         <span className="label">Payment</span>
         <div className="chips" role="group" aria-label="Payment">
-          <Chip on={!paid} onClick={() => setPaid(false)}>
+          <Chip on={payment === "none"} onClick={() => setPayment("none")}>
             Not paid yet
           </Chip>
-          <Chip on={paid} onClick={() => setPaid(true)}>
+          <Chip on={payment === "partly"} onClick={() => setPayment("partly")}>
+            Partly paid
+          </Chip>
+          <Chip on={payment === "paid"} onClick={() => setPayment("paid")}>
             Paid
           </Chip>
         </div>
       </div>
+      {payment === "partly" && (
+        <div className="stack" style={{ gap: 4 }} data-testid="paid-so-far">
+          <AmountInput label="Paid so far" prefix="₱" value={paidSoFar} onChange={setPaidSoFar} name="paid-so-far" />
+          {paidSoFar == null || paidSoFar <= 0 ? (
+            <span className="help">The down payment, or everything paid so far.</span>
+          ) : !linesReady ? null : paidSoFar >= total ? (
+            <span className="help" style={{ color: "var(--bad)" }} role="alert">
+              That covers the whole {peso(total)}. Tap Paid instead.
+            </span>
+          ) : (
+            <span className="help">
+              <b className="num">{peso(left!)}</b> left to pay.
+            </span>
+          )}
+        </div>
+      )}
 
       <ErrorText>{error}</ErrorText>
       <button type="button" className="btn" disabled={!ready || busy} onClick={save}>

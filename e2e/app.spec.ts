@@ -705,15 +705,33 @@ test("orders: log them, see sales by month and best sellers, change and delete t
   await page.getByRole("group", { name: "Period" }).getByRole("button", { name: "This month" }).click();
   await expect(page.getByTestId("kpi-sales")).toHaveText("₱8,320.00");
   await expect(page.getByTestId("kpi-change")).toHaveText(`₱6,120.00 more than ${lastMonthName}`);
-  await expect(page.getByTestId("order-list").getByRole("button")).toHaveCount(1);
+  await expect(page.getByTestId("order-list")).toHaveCount(0);
+
+  // The orders themselves have their own tab, beside Sales
+  await page.getByRole("link", { name: "Orders", exact: true }).click();
+  await expect(page).toHaveURL(/\/orders$/);
+  await expect(page.getByRole("heading", { name: "Orders" })).toBeVisible();
+  const which = page.getByRole("group", { name: "Which orders" });
+  await expect(which.getByRole("button", { name: "Last 12 months" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("orders-summary")).toHaveText("2 orders, ₱10,520.00 in sales.");
+  const orderList = page.getByTestId("order-list");
+  await expect(orderList.getByRole("button")).toHaveCount(2);
+  await expect(orderList.getByRole("button").first()).toContainText("Ana Santos"); // newest first
+  await which.getByRole("button", { name: "This month" }).click();
+  await expect(page).toHaveURL(/\/orders\?show=month$/);
+  await expect(orderList.getByRole("button")).toHaveCount(1);
+  await expect(page.getByTestId("orders-summary")).toHaveText("1 order, ₱8,320.00 in sales.");
 
   // Change the order: 25 calendars. The cost saved when it was logged stays.
-  await page.getByTestId("order-list").getByRole("button", { name: /Ana Santos/ }).click();
+  await orderList.getByRole("button", { name: /Ana Santos/ }).click();
   sheet = page.getByRole("dialog", { name: "Edit order" });
   await sheet.getByRole("group", { name: "Wall calendar A3" }).getByLabel("Pieces").fill("25");
   await sheet.getByRole("button", { name: "Save changes" }).click();
   await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId("orders-summary")).toHaveText("1 order, ₱10,070.00 in sales.");
   // 25 × 350 + 1,320 = 10,070; profit 8,750 − 5,202.75 + 1,320 − 339.84 = 4,527.41
+  await page.getByRole("link", { name: "Sales", exact: true }).click();
+  await page.getByRole("group", { name: "Period" }).getByRole("button", { name: "This month" }).click();
   await expect(page.getByTestId("kpi-sales")).toHaveText("₱10,070.00");
   await expect(page.getByTestId("kpi-profit")).toHaveText("₱4,527.41");
 
@@ -745,25 +763,26 @@ test("orders: log them, see sales by month and best sellers, change and delete t
   await expect(sheet).toHaveCount(0);
 
   // Delete last month's order (the product page has no tabs, so go straight there)
-  await page.goto("/sales");
-  await page.getByRole("group", { name: "Period" }).getByRole("button", { name: "All time" }).click();
-  await expect(page.getByTestId("kpi-orders")).toHaveText("3");
+  await page.goto("/orders?show=all");
+  await expect(page.getByRole("group", { name: "Which orders" }).getByRole("button", { name: "All time" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("order-list").getByRole("button")).toHaveCount(3);
   await page.getByTestId("order-list").getByRole("button", { name: /Invitation set A3 × 40/ }).click();
   page.once("dialog", (d) => void d.accept());
   await page.getByRole("dialog", { name: "Edit order" }).getByRole("button", { name: "Delete order" }).click();
+  await expect(page.getByTestId("order-list").getByRole("button")).toHaveCount(2);
+  await page.getByRole("link", { name: "Sales", exact: true }).click();
+  await page.getByRole("group", { name: "Period" }).getByRole("button", { name: "All time" }).click();
   await expect(page.getByTestId("kpi-orders")).toHaveText("2");
   // 10,070 + 5 × 120
   await expect(page.getByTestId("kpi-sales")).toHaveText("₱10,670.00");
   await expect(page.getByTestId("uncosted-note")).toHaveCount(0);
 });
 
-test("orders: paid or not paid yet", async () => {
+test("orders: paid, partly paid or not paid yet", async () => {
   await page.goto("/sales");
   // a new order starts as not paid yet, so both orders above are still owed
   const note = page.getByTestId("unpaid-note");
   await expect(note).toHaveText(/₱10,670\.00 not paid yet, from 2 orders\./);
-  const list = page.getByTestId("order-list");
-  await expect(list.getByText("Not paid", { exact: true })).toHaveCount(2);
   // being owed changes no sales or profit figure
   await page.getByRole("group", { name: "Period" }).getByRole("button", { name: "All time" }).click();
   await expect(page.getByTestId("kpi-sales")).toHaveText("₱10,670.00");
@@ -775,44 +794,82 @@ test("orders: paid or not paid yet", async () => {
   await page.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
 
-  // "Show them" lists every order not paid yet, whatever the period
-  await page.getByRole("group", { name: "Period" }).getByRole("button", { name: "This month" }).click();
-  await note.getByRole("button", { name: "Show them" }).click();
+  // "Show them" opens the Orders tab on every order not paid yet, from any month
+  await note.getByRole("link", { name: "Show them" }).click();
+  await expect(page).toHaveURL(/\/orders\?show=unpaid$/);
   const which = page.getByRole("group", { name: "Which orders" });
   await expect(which.getByRole("button", { name: "Not paid · 2" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("Every order not paid yet, from any month.")).toBeVisible();
+  await expect(page.getByText("Every order with money still owed, from any month.")).toBeVisible();
+  const list = page.getByTestId("order-list");
   await expect(list.getByRole("button")).toHaveCount(2);
+  await expect(list.getByText("Not paid", { exact: true })).toHaveCount(2);
+  // the note is on this tab too; its list is already showing
+  await expect(note).toHaveText(/₱10,670\.00 not paid yet, from 2 orders\./);
+  await expect(note.getByRole("button", { name: "Show them" })).toHaveCount(0);
 
-  // Ana pays
+  // Ana gives a down payment
   await list.getByRole("button", { name: /Ana Santos/ }).click();
   sheet = page.getByRole("dialog", { name: "Edit order" });
-  const payment = sheet.getByRole("group", { name: "Payment" });
+  let payment = sheet.getByRole("group", { name: "Payment" });
   await expect(payment.getByRole("button", { name: "Not paid yet" })).toHaveAttribute("aria-pressed", "true");
+  await payment.getByRole("button", { name: "Partly paid" }).click();
+  const save = sheet.getByRole("button", { name: "Save changes" });
+  const paidSoFar = sheet.getByTestId("paid-so-far");
+  await expect(paidSoFar).toContainText("The down payment, or everything paid so far.");
+  await expect(save).toBeDisabled();
+  // all of it is not a down payment
+  await sheet.getByLabel("Paid so far").fill("10070");
+  await expect(paidSoFar.getByRole("alert")).toHaveText("That covers the whole ₱10,070.00. Tap Paid instead.");
+  await expect(save).toBeDisabled();
+  await sheet.getByLabel("Paid so far").fill("4000");
+  await expect(paidSoFar).toContainText("₱6,070.00 left to pay.");
+  await save.click();
+  await expect(sheet).toHaveCount(0);
+  // still owed, less the down payment
+  await expect(note).toHaveText(/₱6,670\.00 not paid yet, from 2 orders, after ₱4,000\.00 in down payments\./);
+  await expect(which.getByRole("button", { name: "Not paid · 2" })).toHaveAttribute("aria-pressed", "true");
+  const ana = list.getByRole("button", { name: /Ana Santos/ });
+  await expect(ana.getByText("Partly paid", { exact: true })).toBeVisible();
+  await expect(ana.getByTestId("order-balance")).toHaveText("₱4,000.00 paid, ₱6,070.00 left");
+  await expect(list.getByText("Not paid", { exact: true })).toHaveCount(1);
+
+  // the down payment was saved; then she pays the rest
+  await ana.click();
+  sheet = page.getByRole("dialog", { name: "Edit order" });
+  payment = sheet.getByRole("group", { name: "Payment" });
+  await expect(payment.getByRole("button", { name: "Partly paid" })).toHaveAttribute("aria-pressed", "true");
+  await expect(sheet.getByLabel("Paid so far")).toHaveValue("4000");
   await payment.getByRole("button", { name: "Paid", exact: true }).click();
+  await expect(sheet.getByLabel("Paid so far")).toHaveCount(0);
   await sheet.getByRole("button", { name: "Save changes" }).click();
   await expect(sheet).toHaveCount(0);
   await expect(note).toHaveText(/₱600\.00 not paid yet, from 1 order\./);
   await expect(which.getByRole("button", { name: "Not paid · 1" })).toHaveAttribute("aria-pressed", "true");
   await expect(list.getByRole("button")).toHaveCount(1);
 
-  // the last one pays: nothing is owed, and the list goes back to the period
+  // the last one pays: nothing is owed, and the list goes back to the last 12 months
   await list.getByRole("button", { name: /Laminated photo card A3 × 5/ }).click();
   sheet = page.getByRole("dialog", { name: "Edit order" });
   await sheet.getByRole("group", { name: "Payment" }).getByRole("button", { name: "Paid", exact: true }).click();
   await sheet.getByRole("button", { name: "Save changes" }).click();
   await expect(sheet).toHaveCount(0);
   await expect(note).toHaveCount(0);
-  await expect(page.getByRole("group", { name: "Which orders" })).toHaveCount(0);
-  await expect(list.getByText("Not paid", { exact: true })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/orders$/);
+  await expect(which.getByRole("button", { name: "Last 12 months" })).toHaveAttribute("aria-pressed", "true");
+  await expect(which.getByRole("button", { name: /Not paid/ })).toHaveCount(0);
+  await expect(list.getByText(/Not paid|Partly paid/)).toHaveCount(0);
   await expect(list.getByRole("button")).toHaveCount(2);
 
   // saved, not just shown
   await page.reload();
-  await expect(page.getByTestId("kpi-sales")).toBeVisible();
+  await expect(page.getByTestId("order-list")).toBeVisible();
   await expect(page.getByTestId("unpaid-note")).toHaveCount(0);
   await page.getByTestId("order-list").getByRole("button", { name: /Ana Santos/ }).click();
   await expect(page.getByRole("dialog", { name: "Edit order" }).getByRole("group", { name: "Payment" }).getByRole("button", { name: "Paid", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "Sales", exact: true }).click();
+  await expect(page.getByTestId("kpi-sales")).toBeVisible();
+  await expect(page.getByTestId("unpaid-note")).toHaveCount(0);
 });
 
 test("the main screens look as approved", async () => {
@@ -877,7 +934,7 @@ test("on a laptop: sidebar, wide lists, dialogs in the middle", async () => {
   expect(dialog.y).toBeGreaterThan(0);
   await page.keyboard.press("Escape");
 
-  for (const path of ["/materials", "/settings"]) {
+  for (const path of ["/orders", "/materials", "/settings"]) {
     await page.goto(path);
     await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
     await noSidewaysScroll();

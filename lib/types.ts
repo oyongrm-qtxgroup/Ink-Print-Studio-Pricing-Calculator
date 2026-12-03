@@ -162,6 +162,12 @@ export interface Order {
   customer: string | null;
   /** Whether the customer has paid. Orders logged before this was asked count as paid. */
   paid: boolean;
+  /**
+   * On an order not paid in full: what has been paid so far (the down payment,
+   * plus anything paid since), always below the total. Null when nothing has been
+   * paid, and once the order is paid.
+   */
+  down_payment: number | null;
   items: OrderItem[];
   created_at?: string;
 }

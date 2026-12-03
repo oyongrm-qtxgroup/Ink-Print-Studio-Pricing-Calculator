@@ -1,0 +1,173 @@
+"use client";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { useReady } from "@/components/AppProvider";
+import { OrderSheet } from "@/components/OrderSheet";
+import { OrdersNotReady, plural, UnpaidNote } from "@/components/Orders";
+import { Screen, Tabs, Tile, TopBar } from "@/components/ui";
+import { peso } from "@/lib/calc";
+import {
+  balanceDue,
+  dayLabel,
+  inPeriod,
+  itemsSummary,
+  localToday,
+  orderTotals,
+  PERIOD_LABEL,
+  PERIODS,
+  sortOrders,
+  summarize,
+  unpaid,
+  DEFAULT_SHOW,
+  ordersHref,
+  parseShow,
+  type Show,
+} from "@/lib/sales";
+import type { Order } from "@/lib/types";
+
+export default function OrdersPage() {
+  return (
+    <Screen>
+      <Suspense>
+        <Orders />
+      </Suspense>
+    </Screen>
+  );
+}
+
+const PAGE = 20;
+
+function Orders() {
+  const { orders } = useReady();
+  const router = useRouter();
+  const asked = parseShow(useSearchParams().get("show"));
+  const [sheet, setSheet] = useState<{ order?: Order } | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const today = localToday();
+  const owed = unpaid(orders ?? []);
+  // Once nothing is owed, the not-paid list goes back to the orders of the period.
+  const show: Show = asked === "unpaid" && owed.orders.length === 0 ? DEFAULT_SHOW : asked;
+
+  useEffect(() => {
+    if (orders && asked !== show) router.replace(ordersHref(show), { scroll: false });
+  }, [orders, asked, show, router]);
+
+  // Keep the chosen pill in view: on a phone the row is wider than the screen.
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    strip.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [show, orders]);
+
+  if (orders === null) return <OrdersNotReady title="Orders" />;
+
+  const all = sortOrders(orders);
+  const listed = show === "unpaid" ? owed.orders : inPeriod(all, show, today);
+  const shown = showAll ? listed : listed.slice(0, PAGE);
+  const pick = (s: Show) => {
+    setShowAll(false);
+    router.replace(ordersHref(s), { scroll: false });
+  };
+
+  return (
+    <div className="app has-tabs">
+      <TopBar
+        title="Orders"
+        aside={plural(orders.length, "order", "orders")}
+        action={
+          <button type="button" className="btn small" onClick={() => setSheet({})}>
+            + Log an order
+          </button>
+        }
+      />
+      <div className="body">
+        <button type="button" className="btn mobile-only" onClick={() => setSheet({})}>
+          + Log an order
+        </button>
+
+        {orders.length === 0 ? (
+          <div className="empty">
+            <Tile kind="shop" icon="receipt" />
+            <h2>No orders yet</h2>
+            <p>Log each order as it comes in: the products and how many of each. They show here, newest first, and add up on the Sales tab.</p>
+          </div>
+        ) : (
+          <>
+            <UnpaidNote owed={owed}>
+              {show !== "unpaid" && (
+                <button type="button" className="link-btn" style={{ alignSelf: "flex-start" }} onClick={() => pick("unpaid")}>
+                  Show {owed.orders.length === 1 ? "it" : "them"}
+                </button>
+              )}
+            </UnpaidNote>
+
+            <div className="filter-bar period-bar">
+              <div className="filter-strip" role="group" aria-label="Which orders" ref={strip}>
+                {owed.orders.length > 0 && (
+                  <button type="button" className="chip" aria-pressed={show === "unpaid"} onClick={() => pick("unpaid")}>
+                    Not paid · {owed.orders.length}
+                  </button>
+                )}
+                {PERIODS.map((p) => (
+                  <button key={p} type="button" className="chip" aria-pressed={show === p} onClick={() => pick(p)}>
+                    {PERIOD_LABEL[p]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <p className="help" data-testid="orders-summary">
+              {show === "unpaid"
+                ? "Every order with money still owed, from any month."
+                : listed.length === 0
+                  ? "No orders in this period."
+                  : `${plural(listed.length, "order", "orders")}, ${peso(summarize(listed).revenue)} in sales.`}
+            </p>
+
+            {listed.length > 0 && (
+              <div className="list" data-testid="order-list">
+                {shown.map((o) => (
+                  <OrderRow key={o.id} order={o} onOpen={() => setSheet({ order: o })} />
+                ))}
+              </div>
+            )}
+            {listed.length > shown.length && (
+              <button type="button" className="btn ghost small" onClick={() => setShowAll(true)}>
+                Show all {listed.length} orders
+              </button>
+            )}
+          </>
+        )}
+      </div>
+      {sheet && <OrderSheet order={sheet.order} onClose={() => setSheet(null)} />}
+      <Tabs />
+    </div>
+  );
+}
+
+function OrderRow({ order: o, onOpen }: { order: Order; onOpen: () => void }) {
+  const t = orderTotals(o);
+  const partly = !o.paid && (o.down_payment ?? 0) > 0;
+  return (
+    <button type="button" className="item tiled top-align" onClick={onOpen}>
+      <Tile kind="shop" icon="receipt" />
+      <div>
+        <span className="nm">{o.customer || "No name"}</span>
+        {!o.paid && (
+          <span className="pill warn" style={{ margin: "3px 0 2px" }}>
+            {partly ? "Partly paid" : "Not paid"}
+          </span>
+        )}
+        <small>{dayLabel(o.ordered_on)}</small>
+        <small>{itemsSummary(o)}</small>
+        {partly && (
+          <small data-testid="order-balance">
+            {peso(o.down_payment!)} paid, {peso(balanceDue(o))} left
+          </small>
+        )}
+      </div>
+      <span className="price">
+        <b>{peso(t.revenue)}</b> <small>{plural(t.pieces, "piece", "pieces")}</small>
+      </span>
+    </button>
+  );
+}

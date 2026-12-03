@@ -99,6 +99,7 @@ export function Tabs({ desktopOnly }: { desktopOnly?: boolean } = {}) {
   const tabs: { href: string; label: string; icon: IconName; match: (p: string) => boolean }[] = [
     { href: "/", label: "Products", icon: "products", match: (p) => p === "/" || p.startsWith("/products") },
     { href: "/sales", label: "Sales", icon: "sales", match: (p) => p.startsWith("/sales") },
+    { href: "/orders", label: "Orders", icon: "receipt", match: (p) => p.startsWith("/orders") },
     { href: "/materials", label: "Materials", icon: "materials", match: (p) => p.startsWith("/materials") || p.startsWith("/machines") || p.startsWith("/printers") },
     { href: "/settings", label: "Settings", icon: "settings", match: (p) => p.startsWith("/settings") },
   ];

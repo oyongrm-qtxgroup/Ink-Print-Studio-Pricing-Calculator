@@ -1,20 +1,20 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { useReady } from "@/components/AppProvider";
 import { OrderSheet } from "@/components/OrderSheet";
+import { OrdersNotReady, plural, UnpaidNote } from "@/components/Orders";
 import { SalesChart } from "@/components/SalesChart";
-import { Chip, Screen, Spinner, Tabs, Tile, TopBar } from "@/components/ui";
+import { Screen, Tabs, Tile, TopBar } from "@/components/ui";
 import { peso, percent } from "@/lib/calc";
 import {
   bestMonths,
-  dayLabel,
   inPeriod,
-  itemsSummary,
   localToday,
   monthLabel,
   monthlySeries,
   monthOverMonth,
-  orderTotals,
+  ordersHref,
   PERIOD_LABEL,
   PERIODS,
   productSales,
@@ -25,7 +25,6 @@ import {
   monthKey,
   type Period,
 } from "@/lib/sales";
-import type { Order } from "@/lib/types";
 
 export default function SalesPage() {
   return (
@@ -35,41 +34,13 @@ export default function SalesPage() {
   );
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
 function Sales() {
-  const { orders, ordersError, reload } = useReady();
+  const { orders } = useReady();
   const [period, setPeriod] = useState<Period>("year");
-  const [sheet, setSheet] = useState<{ order?: Order } | null>(null);
-  const [showAll, setShowAll] = useState(false);
-  /** Show every order not paid yet, from any month, instead of the period's orders. */
-  const [unpaidOnly, setUnpaidOnly] = useState(false);
+  const [logging, setLogging] = useState(false);
   const today = localToday();
 
-  if (orders === null) {
-    return (
-      <div className="app has-tabs">
-        <TopBar title="Sales" />
-        <div className="body">
-          {ordersError ? (
-            <div className="notice bad" role="alert">
-              <b>Your orders could not be loaded.</b>
-              <span>{ordersError}</span>
-              <button type="button" className="btn small ghost" onClick={() => void reload()}>
-                Try again
-              </button>
-            </div>
-          ) : (
-            <div className="loading" role="status">
-              <Spinner />
-              <span className="sr-only">Loading</span>
-            </div>
-          )}
-        </div>
-        <Tabs />
-      </div>
-    );
-  }
+  if (orders === null) return <OrdersNotReady title="Sales" />;
 
   const all = sortOrders(orders);
   const series = monthlySeries(all, today);
@@ -80,13 +51,6 @@ function Sales() {
   const popular = productSales(scoped).slice(0, 5);
   const topPieces = popular[0]?.pieces ?? 0;
   const owed = unpaid(all);
-  const onlyUnpaid = unpaidOnly && owed.orders.length > 0;
-  const listed = onlyUnpaid ? owed.orders : scoped;
-  const shown = showAll ? listed : listed.slice(0, 10);
-  const showUnpaid = () => {
-    setUnpaidOnly(true);
-    document.getElementById("orders")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
   const lastMonthName = monthLabel(addMonths(monthKey(today), -1), true).split(" ")[0];
 
   return (
@@ -95,13 +59,13 @@ function Sales() {
         title="Sales"
         aside={plural(orders.length, "order", "orders")}
         action={
-          <button type="button" className="btn small" onClick={() => setSheet({})}>
+          <button type="button" className="btn small" onClick={() => setLogging(true)}>
             + Log an order
           </button>
         }
       />
       <div className="body">
-        <button type="button" className="btn mobile-only" onClick={() => setSheet({})}>
+        <button type="button" className="btn mobile-only" onClick={() => setLogging(true)}>
           + Log an order
         </button>
 
@@ -113,16 +77,11 @@ function Sales() {
           </div>
         ) : (
           <>
-            {owed.orders.length > 0 && (
-              <div className="notice warn" role="status" data-testid="unpaid-note">
-                <span>
-                  <b>{peso(owed.amount)} not paid yet</b>, from {plural(owed.orders.length, "order", "orders")}.
-                </span>
-                <button type="button" className="link-btn" style={{ alignSelf: "flex-start" }} onClick={showUnpaid}>
-                  Show {owed.orders.length === 1 ? "it" : "them"}
-                </button>
-              </div>
-            )}
+            <UnpaidNote owed={owed}>
+              <Link href={ordersHref("unpaid")} className="link-btn" style={{ alignSelf: "flex-start" }}>
+                Show {owed.orders.length === 1 ? "it" : "them"}
+              </Link>
+            </UnpaidNote>
             <div className="dash-row chart-row">
             <section className="stack" style={{ gap: 8 }} aria-labelledby="by-month">
               <h2 className="section-title" id="by-month">
@@ -217,7 +176,6 @@ function Sales() {
               </p>
             )}
 
-            <div className="dash-row halves">
             <section className="stack" style={{ gap: 6 }} aria-labelledby="popular">
               <h2 className="section-title" id="popular">
                 Most popular
@@ -243,62 +201,10 @@ function Sales() {
                 </ol>
               )}
             </section>
-
-            <section className="stack" style={{ gap: 0 }} aria-labelledby="orders">
-              <h2 className="section-title" id="orders">
-                Orders
-              </h2>
-              {owed.orders.length > 0 && (
-                <div className="chips" role="group" aria-label="Which orders" style={{ padding: "6px 0" }}>
-                  <Chip on={!onlyUnpaid} onClick={() => setUnpaidOnly(false)}>
-                    {PERIOD_LABEL[period]}
-                  </Chip>
-                  <Chip on={onlyUnpaid} onClick={() => setUnpaidOnly(true)}>
-                    Not paid · {owed.orders.length}
-                  </Chip>
-                </div>
-              )}
-              {onlyUnpaid && <p className="help">Every order not paid yet, from any month.</p>}
-              {listed.length === 0 ? (
-                <p className="help" style={{ paddingTop: 6 }}>
-                  No orders in this period.
-                </p>
-              ) : (
-                <div className="list" data-testid="order-list">
-                  {shown.map((o) => {
-                    const ot = orderTotals(o);
-                    return (
-                      <button key={o.id} type="button" className="item tiled top-align" onClick={() => setSheet({ order: o })}>
-                        <Tile kind="shop" icon="receipt" />
-                        <div>
-                          <span className="nm">{o.customer || "No name"}</span>
-                          {!o.paid && (
-                            <span className="pill warn" style={{ margin: "3px 0 2px" }}>
-                              Not paid
-                            </span>
-                          )}
-                          <small>{dayLabel(o.ordered_on)}</small>
-                          <small>{itemsSummary(o)}</small>
-                        </div>
-                        <span className="price">
-                          <b>{peso(ot.revenue)}</b> <small>{plural(ot.pieces, "piece", "pieces")}</small>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              {listed.length > shown.length && (
-                <button type="button" className="btn ghost small" style={{ marginTop: 10 }} onClick={() => setShowAll(true)}>
-                  Show all {listed.length} orders
-                </button>
-              )}
-            </section>
-            </div>
           </>
         )}
       </div>
-      {sheet && <OrderSheet order={sheet.order} onClose={() => setSheet(null)} />}
+      {logging && <OrderSheet onClose={() => setLogging(false)} />}
       <Tabs />
     </div>
   );

@@ -281,6 +281,8 @@ interface OrderRow {
   customer: string | null;
   /** Missing until the order_paid migration is applied. */
   paid?: boolean | null;
+  /** Missing until the order_down_payment migration is applied. */
+  down_payment?: number | string | null;
   created_at: string;
   order_items: OrderItemRow[];
 }
@@ -296,6 +298,7 @@ export async function loadOrders(sb: SupabaseClient): Promise<Order[]> {
     ordered_on: r.ordered_on,
     customer: r.customer,
     paid: r.paid ?? true,
+    down_payment: r.paid === false ? n(r.down_payment) : null,
     created_at: r.created_at,
     items: [...(r.order_items ?? [])]
       .sort((a, b) => a.position - b.position)
@@ -319,6 +322,7 @@ export async function saveOrder(sb: SupabaseClient, o: Order): Promise<void> {
         ordered_on: o.ordered_on,
         customer: o.customer?.trim() || null,
         paid: o.paid,
+        down_payment: o.paid ? null : o.down_payment,
         items: o.items.map((i) => ({
           product_id: i.product_id,
           product_name: i.product_name.trim(),
