@@ -540,6 +540,9 @@ input[type="range"] { width: 100%; accent-color: var(--cyan); margin: 0; height:
 .table-view th, .table-view td { text-align: right; padding: 6px 0 6px 8px; border-bottom: 1px solid var(--line); font-weight: 400; }
 .table-view th:first-child { text-align: left; padding-left: 0; }
 .table-view thead th { color: var(--ink-2); font-weight: 600; }
+/* Five columns can be wider than a phone: the table scrolls sideways on its own, not the page. */
+.table-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+.table-view th, .table-view td { white-space: nowrap; }
 .ranked { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .ranked li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .ranked li:last-child { border-bottom: 0; }
@@ -550,7 +553,8 @@ input[type="range"] { width: 100%; accent-color: var(--cyan); margin: 0; height:
 .ranked b { font-weight: 600; }
 .ranked small { display: block; font-size: 13.5px; color: var(--ink-2); }
 .period-bar { margin: 6px -16px 0; }
-.kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+/* Sales and profit first, then where the sales stand (collected, owed), then counts. */
+.kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "sales profit" "collected owed" "orders pieces"; gap: 10px; }
 .kpi { background: var(--paper); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .kpi > span { font-size: 14px; font-weight: 500; color: var(--ink-2); }
 .kpi b { font-size: 22px; font-weight: 600; overflow-wrap: anywhere; }
@@ -659,7 +663,8 @@ input[type="range"] { width: 100%; accent-color: var(--cyan); margin: 0; height:
   .dash-row { display: grid; gap: 48px; align-items: start; }
   .chart-row { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
   .halves { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  /* The money row (sold, collected, owed) on top, profit and counts under it. */
+  .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "sales collected owed" "profit orders pieces"; gap: 14px; }
   .kpi { padding: 16px 18px; }
   .kpi b { font-size: 26px; overflow-wrap: normal; white-space: nowrap; }
   .mc-plot { height: 220px; }
@@ -673,7 +678,7 @@ input[type="range"] { width: 100%; accent-color: var(--cyan); margin: 0; height:
 /* ---------- smaller laptops: keep figures whole ---------- */
 @media (min-width: 900px) and (max-width: 1199.98px) {
   .chart-row { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "sales profit" "collected owed" "orders pieces"; }
 }
 
 /* ---------- pointer devices: show what can be clicked ---------- */

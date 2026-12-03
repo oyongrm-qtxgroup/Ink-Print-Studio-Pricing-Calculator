@@ -682,6 +682,11 @@ test("orders: log them, see sales by month and best sellers, change and delete t
   await expect(page.getByTestId("kpi-orders")).toHaveText("2");
   await expect(page.getByTestId("kpi-pieces")).toHaveText("72");
   await expect(page.getByTestId("uncosted-note")).toContainText("Profit leaves out 40 pieces");
+  // nothing paid yet: a new order starts as not paid, so all of it is still owed
+  await expect(page.getByTestId("kpi-collected")).toHaveText("₱0.00");
+  await expect(page.getByTestId("kpi-collected-note")).toHaveText("0.0% of sales");
+  await expect(page.getByTestId("kpi-owed")).toHaveText("₱10,520.00");
+  await expect(page.getByTestId("kpi-owed-note")).toHaveText("from 2 orders");
 
   // Most pieces first
   const popular = page.getByTestId("popular").locator("li");
@@ -695,11 +700,12 @@ test("orders: log them, see sales by month and best sellers, change and delete t
   await expect(best.nth(0)).toContainText(thisMonth);
   await expect(best.nth(0)).toContainText("₱8,320.00");
   await expect(best.nth(1)).toContainText("₱2,200.00");
-  const bar = page.getByTestId("sales-chart").getByRole("button", { name: `${thisMonth}: sales ₱8,320.00, profit ₱3,817.96, 1 order` });
+  const bar = page.getByTestId("sales-chart").getByRole("button", { name: `${thisMonth}: sales ₱8,320.00, collected ₱0.00, profit ₱3,817.96, 1 order` });
   await bar.focus();
   await expect(page.getByTestId("chart-readout")).toContainText("₱8,320.00");
+  await expect(page.getByTestId("chart-readout")).toContainText("Collected ₱0.00");
   await page.getByText("Show the months as a table").click();
-  await expect(page.getByRole("row", { name: new RegExp(`^${thisMonth} 1 ₱8,320.00 ₱3,817.96$`) })).toBeVisible();
+  await expect(page.getByRole("row", { name: new RegExp(`^${monthLabel(monthKey(today))} ${today.slice(0, 4)} 1 ₱8,320.00 ₱0.00 ₱3,817.96$`) })).toBeVisible();
 
   // This month, against last month
   await page.getByRole("group", { name: "Period" }).getByRole("button", { name: "This month" }).click();
@@ -713,14 +719,14 @@ test("orders: log them, see sales by month and best sellers, change and delete t
   await expect(page.getByRole("heading", { name: "Orders" })).toBeVisible();
   const which = page.getByRole("group", { name: "Which orders" });
   await expect(which.getByRole("button", { name: "Last 12 months" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("orders-summary")).toHaveText("2 orders, ₱10,520.00 in sales.");
+  await expect(page.getByTestId("orders-summary")).toHaveText("2 orders, ₱10,520.00 in sales, ₱0.00 collected.");
   const orderList = page.getByTestId("order-list");
   await expect(orderList.getByRole("button")).toHaveCount(2);
   await expect(orderList.getByRole("button").first()).toContainText("Ana Santos"); // newest first
   await which.getByRole("button", { name: "This month" }).click();
   await expect(page).toHaveURL(/\/orders\?show=month$/);
   await expect(orderList.getByRole("button")).toHaveCount(1);
-  await expect(page.getByTestId("orders-summary")).toHaveText("1 order, ₱8,320.00 in sales.");
+  await expect(page.getByTestId("orders-summary")).toHaveText("1 order, ₱8,320.00 in sales, ₱0.00 collected.");
 
   // Change the order: 25 calendars. The cost saved when it was logged stays.
   await orderList.getByRole("button", { name: /Ana Santos/ }).click();
@@ -728,7 +734,7 @@ test("orders: log them, see sales by month and best sellers, change and delete t
   await sheet.getByRole("group", { name: "Wall calendar A3" }).getByLabel("Pieces").fill("25");
   await sheet.getByRole("button", { name: "Save changes" }).click();
   await expect(sheet).toHaveCount(0);
-  await expect(page.getByTestId("orders-summary")).toHaveText("1 order, ₱10,070.00 in sales.");
+  await expect(page.getByTestId("orders-summary")).toHaveText("1 order, ₱10,070.00 in sales, ₱0.00 collected.");
   // 25 × 350 + 1,320 = 10,070; profit 8,750 − 5,202.75 + 1,320 − 339.84 = 4,527.41
   await page.getByRole("link", { name: "Sales", exact: true }).click();
   await page.getByRole("group", { name: "Period" }).getByRole("button", { name: "This month" }).click();
@@ -833,6 +839,18 @@ test("orders: paid, partly paid or not paid yet", async () => {
   await expect(ana.getByTestId("order-balance")).toHaveText("₱4,000.00 paid, ₱6,070.00 left");
   await expect(list.getByText("Not paid", { exact: true })).toHaveCount(1);
 
+  // the Sales tab: what was sold stays, the down payment moves collected and still owed
+  await page.getByRole("link", { name: "Sales", exact: true }).click();
+  await expect(page.getByTestId("kpi-sales")).toHaveText("₱10,670.00");
+  await expect(page.getByTestId("kpi-collected")).toHaveText("₱4,000.00");
+  await expect(page.getByTestId("kpi-collected-note")).toHaveText("37.5% of sales");
+  await expect(page.getByTestId("kpi-owed")).toHaveText("₱6,670.00");
+  await expect(page.getByTestId("kpi-owed-note")).toHaveText("from 2 orders");
+  await page.getByText("Show the months as a table").click();
+  await expect(page.locator(".table-view tbody tr").first()).toContainText("₱10,670.00₱4,000.00"); // newest month first
+  await page.getByTestId("unpaid-note").getByRole("link", { name: "Show them" }).click();
+  await expect(page).toHaveURL(/\/orders\?show=unpaid$/);
+
   // the down payment was saved; then she pays the rest
   await ana.click();
   sheet = page.getByRole("dialog", { name: "Edit order" });
@@ -868,8 +886,13 @@ test("orders: paid, partly paid or not paid yet", async () => {
   await expect(page.getByRole("dialog", { name: "Edit order" }).getByRole("group", { name: "Payment" }).getByRole("button", { name: "Paid", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Escape");
   await page.getByRole("link", { name: "Sales", exact: true }).click();
-  await expect(page.getByTestId("kpi-sales")).toBeVisible();
+  await expect(page.getByTestId("kpi-sales")).toHaveText("₱10,670.00");
   await expect(page.getByTestId("unpaid-note")).toHaveCount(0);
+  // all of it collected, nothing owed
+  await expect(page.getByTestId("kpi-collected")).toHaveText("₱10,670.00");
+  await expect(page.getByTestId("kpi-collected-note")).toHaveText("100.0% of sales");
+  await expect(page.getByTestId("kpi-owed")).toHaveText("₱0.00");
+  await expect(page.getByTestId("kpi-owed-note")).toHaveText("all paid");
 });
 
 test("the main screens look as approved", async () => {
@@ -921,11 +944,16 @@ test("on a laptop: sidebar, wide lists, dialogs in the middle", async () => {
   expect(second.x).toBeGreaterThan(first.x + first.width);
   await noSidewaysScroll();
 
-  // the four totals in one row
+  // the totals in two rows of three: sold, collected, owed; then profit and the counts
   await page.goto("/sales");
   await expect(page.getByTestId("sales-chart")).toBeVisible();
-  const tiles = await Promise.all(["kpi-sales", "kpi-profit", "kpi-orders", "kpi-pieces"].map((id) => page.getByTestId(id).boundingBox()));
-  expect(new Set(tiles.map((b) => Math.round(b!.y))).size).toBe(1);
+  const rowY = async (ids: string[]) =>
+    new Set((await Promise.all(ids.map((id) => page.getByTestId(id).boundingBox()))).map((b) => Math.round(b!.y)));
+  const moneyRow = await rowY(["kpi-sales", "kpi-collected", "kpi-owed"]);
+  const countRow = await rowY(["kpi-profit", "kpi-orders", "kpi-pieces"]);
+  expect(moneyRow.size).toBe(1);
+  expect(countRow.size).toBe(1);
+  expect([...countRow][0]).toBeGreaterThan([...moneyRow][0]);
   await noSidewaysScroll();
   // a sheet opens as a dialog in the middle of the window
   await page.locator("header").getByRole("button", { name: "+ Log an order" }).click();

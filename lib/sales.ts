@@ -79,7 +79,14 @@ export function lineCost(i: Pick<OrderItem, "quantity" | "unit_cost">): number |
 }
 
 export interface Totals {
+  /** What was sold: every order counts on the day it was ordered, paid or not. */
   revenue: number;
+  /** Of the sales, what has been paid: orders paid in full, plus down payments. */
+  collected: number;
+  /** Of the sales, what is still owed. collected + owed = revenue. */
+  owed: number;
+  /** Orders with money still owed. */
+  owedOrders: number;
   /** Profit on the pieces whose cost is known. */
   profit: number;
   orders: number;
@@ -94,14 +101,30 @@ export function orderTotals(o: Order): Totals {
   return summarize([o]);
 }
 
+/** What one order comes to. */
+function orderRevenue(o: Order): number {
+  return sumMoney(o.items.map(lineRevenue));
+}
+
+/** What has been paid on an order: all of it once paid, else its down payment (never more than the order). */
+export function collectedOn(o: Order): number {
+  const total = orderRevenue(o);
+  return o.paid ? total : Math.min(total, o.down_payment ?? 0);
+}
+
 /** Totals over a set of orders. */
 export function summarize(orders: Order[]): Totals {
   const revenue: number[] = [];
+  const collected: number[] = [];
   const costedRevenue: number[] = [];
   const cost: number[] = [];
   let pieces = 0;
   let uncostedPieces = 0;
+  let owedOrders = 0;
   for (const o of orders) {
+    const paidOn = collectedOn(o);
+    collected.push(paidOn);
+    if (paidOn < orderRevenue(o)) owedOrders++;
     for (const i of o.items) {
       const r = lineRevenue(i);
       const c = lineCost(i);
@@ -116,8 +139,13 @@ export function summarize(orders: Order[]): Totals {
   }
   const costedTotal = sumMoney(costedRevenue);
   const profit = sumMoney([costedTotal, -sumMoney(cost)]);
+  const total = sumMoney(revenue);
+  const totalCollected = sumMoney(collected);
   return {
-    revenue: sumMoney(revenue),
+    revenue: total,
+    collected: totalCollected,
+    owed: sumMoney([total, -totalCollected]),
+    owedOrders,
     profit,
     orders: orders.length,
     pieces,
@@ -142,6 +170,8 @@ export interface MonthPoint {
   key: string;
   label: string;
   revenue: number;
+  /** Of the month's sales, what has been paid so far. */
+  collected: number;
   profit: number;
   orders: number;
   pieces: number;
@@ -149,7 +179,7 @@ export interface MonthPoint {
 
 function monthPoint(key: string, orders: Order[]): MonthPoint {
   const t = summarize(orders.filter((o) => monthKey(o.ordered_on) === key));
-  return { key, label: monthLabel(key), revenue: t.revenue, profit: t.profit, orders: t.orders, pieces: t.pieces };
+  return { key, label: monthLabel(key), revenue: t.revenue, collected: t.collected, profit: t.profit, orders: t.orders, pieces: t.pieces };
 }
 
 /** One point per month, oldest first, ending with the month of `today`; months without sales are zero. */
@@ -227,8 +257,7 @@ export function monthOverMonth(orders: Order[], today: string): { current: numbe
 
 /** What is still owed on an order: nothing once it is paid, else its total less any down payment. */
 export function balanceDue(o: Order): number {
-  if (o.paid) return 0;
-  return Math.max(0, sumMoney([orderTotals(o).revenue, -(o.down_payment ?? 0)]));
+  return sumMoney([orderRevenue(o), -collectedOn(o)]);
 }
 
 export interface Unpaid {

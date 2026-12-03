@@ -19,6 +19,7 @@ import {
   summarize,
   unpaid,
   balanceDue,
+  collectedOn,
   ordersHref,
   parseShow,
 } from "./sales";
@@ -58,11 +59,11 @@ describe("lines and orders", () => {
 
   it("an order's sales, profit and pieces", () => {
     // 7,000 + 300 sales; 4,150.40 + 125.50 cost
-    expect(orderTotals(orders[0])).toEqual({ revenue: 7300, profit: 3024.1, orders: 1, pieces: 25, uncostedPieces: 0, margin: 3024.1 / 7300 });
+    expect(orderTotals(orders[0])).toEqual({ revenue: 7300, collected: 7300, owed: 0, owedOrders: 0, profit: 3024.1, orders: 1, pieces: 25, uncostedPieces: 0, margin: 3024.1 / 7300 });
   });
 
   it("pieces with no cost yet count in sales but are left out of profit", () => {
-    expect(orderTotals(orders[2])).toEqual({ revenue: 2200, profit: 0, orders: 1, pieces: 40, uncostedPieces: 40, margin: null });
+    expect(orderTotals(orders[2])).toEqual({ revenue: 2200, collected: 0, owed: 2200, owedOrders: 1, profit: 0, orders: 1, pieces: 40, uncostedPieces: 40, margin: null });
   });
 });
 
@@ -96,8 +97,8 @@ describe("months", () => {
   it("12 months ending this month, quiet months at zero", () => {
     const s = monthlySeries(orders, TODAY);
     expect(s).toHaveLength(12);
-    expect(s[0]).toEqual({ key: "2026-01", label: "Jan", revenue: 240, profit: 183.36, orders: 1, pieces: 2 });
-    expect(s[1]).toEqual({ key: "2026-02", label: "Feb", revenue: 0, profit: 0, orders: 0, pieces: 0 });
+    expect(s[0]).toEqual({ key: "2026-01", label: "Jan", revenue: 240, collected: 240, profit: 183.36, orders: 1, pieces: 2 });
+    expect(s[1]).toEqual({ key: "2026-02", label: "Feb", revenue: 0, collected: 0, profit: 0, orders: 0, pieces: 0 });
     expect(s[2].revenue).toBe(2200);
     expect(s[10]).toMatchObject({ key: "2026-11", revenue: 3300, profit: 1224.8 });
     expect(s[11]).toMatchObject({ key: "2026-12", label: "Dec", revenue: 7300, profit: 3024.1 });
@@ -182,8 +183,13 @@ describe("orders not paid yet", () => {
     expect(balanceDue(partly[1])).toBe(2299.5);
     expect(owed.amount).toBe(4499.5);
     expect(owed.downPayments).toBe(1000.5);
-    // sales and profit are the same either way
-    expect(summarize(partly)).toEqual(summarize(orders));
+    // what was sold and earned is the same either way; only collected and owed move
+    const before = summarize(orders);
+    const after = summarize(partly);
+    expect({ ...after, collected: 0, owed: 0 }).toEqual({ ...before, collected: 0, owed: 0 });
+    expect(after.collected).toBe(before.collected + 1000.5);
+    expect(after.owed).toBe(4499.5);
+    expect(after.owedOrders).toBe(2);
   });
 
   it("nothing is due on a paid order, and never less than nothing", () => {
@@ -195,7 +201,55 @@ describe("orders not paid yet", () => {
 
   it("being unpaid changes no sales or profit figure", () => {
     const allPaid = orders.map((o) => ({ ...o, paid: true }));
-    expect(summarize(orders)).toEqual(summarize(allPaid));
+    const strip = (t: ReturnType<typeof summarize>) => ({ ...t, collected: 0, owed: 0, owedOrders: 0 });
+    expect(strip(summarize(orders))).toEqual(strip(summarize(allPaid)));
+  });
+});
+
+describe("collected and still owed", () => {
+  it("splits the sales into what has been paid and what has not", () => {
+    // sold 7,300 + 3,300 + 2,200 + 360 + 240; o2 and o3 are not paid
+    const t = summarize(orders);
+    expect(t.revenue).toBe(13400);
+    expect(t.collected).toBe(7900);
+    expect(t.owed).toBe(5500);
+    expect(t.owedOrders).toBe(2);
+  });
+
+  it("counts a down payment as collected, and only the rest as owed", () => {
+    const t = summarize([{ ...orders[1], down_payment: 1200.25 }]);
+    expect(t.revenue).toBe(3300);
+    expect(t.collected).toBe(1200.25);
+    expect(t.owed).toBe(2099.75);
+    expect(t.owedOrders).toBe(1);
+    expect(collectedOn({ ...orders[1], down_payment: 1200.25 })).toBe(1200.25);
+  });
+
+  it("always adds back up to the sales, and never collects more than an order comes to", () => {
+    const odd = [
+      { ...orders[1], down_payment: 99999 }, // above the total: only possible from an old app
+      { ...orders[2], down_payment: 0.01 },
+      orders[0],
+    ];
+    const t = summarize(odd);
+    expect(t.collected).toBe(3300 + 0.01 + 7300);
+    expect(t.owed).toBe(2199.99);
+    expect(t.owedOrders).toBe(1);
+    expect(t.collected + t.owed).toBeCloseTo(t.revenue, 10);
+  });
+
+  it("nothing collected or owed with no orders", () => {
+    expect(summarize([])).toMatchObject({ revenue: 0, collected: 0, owed: 0, owedOrders: 0 });
+  });
+
+  it("each month says what of its sales was collected", () => {
+    const series = monthlySeries(orders, "2026-12-03");
+    const nov = series.find((m) => m.key === "2026-11")!;
+    const dec = series.find((m) => m.key === "2026-12")!;
+    expect(nov).toMatchObject({ revenue: 3300, collected: 0 });
+    expect(dec).toMatchObject({ revenue: 7300, collected: 7300 });
+    const partly = monthlySeries(orders.map((o) => (o.id === "o2" ? { ...o, down_payment: 500 } : o)), "2026-12-03");
+    expect(partly.find((m) => m.key === "2026-11")).toMatchObject({ revenue: 3300, collected: 500 });
   });
 });
 

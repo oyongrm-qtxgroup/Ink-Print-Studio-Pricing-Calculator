@@ -87,30 +87,36 @@ function Sales() {
               <h2 className="section-title" id="by-month">
                 Sales by month
               </h2>
-              <p className="help">The last 12 months. Tap a month for its profit and orders.</p>
+              <p className="help">What was sold in each of the last 12 months, paid or not. Tap a month for what was collected, its profit and orders.</p>
               <SalesChart points={series} />
               <details className="table-view">
                 <summary>Show the months as a table</summary>
+                <div className="table-scroll">
                 <table>
                   <thead>
                     <tr>
                       <th scope="col">Month</th>
                       <th scope="col">Orders</th>
                       <th scope="col">Sales</th>
+                      <th scope="col">Collected</th>
                       <th scope="col">Profit</th>
                     </tr>
                   </thead>
                   <tbody>
                     {[...series].reverse().map((m) => (
                       <tr key={m.key}>
-                        <th scope="row">{monthLabel(m.key, true)}</th>
+                        <th scope="row">
+                          {monthLabel(m.key)} {m.key.slice(0, 4)}
+                        </th>
                         <td>{m.orders}</td>
                         <td>{peso(m.revenue)}</td>
+                        <td>{peso(m.collected)}</td>
                         <td>{peso(m.profit)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                </div>
               </details>
             </section>
 
@@ -144,7 +150,7 @@ function Sales() {
             </div>
 
             <section className="kpis" aria-label={`Totals, ${PERIOD_LABEL[period].toLowerCase()}`}>
-              <div className="kpi">
+              <div className="kpi" style={{ gridArea: "sales" }}>
                 <span>Sales</span>
                 <b data-testid="kpi-sales">{peso(t.revenue)}</b>
                 {period === "month" && (
@@ -155,16 +161,30 @@ function Sales() {
                   </small>
                 )}
               </div>
-              <div className="kpi">
+              <div className="kpi" style={{ gridArea: "profit" }}>
                 <span>Profit</span>
                 <b data-testid="kpi-profit">{peso(t.profit)}</b>
                 <small>{t.margin === null ? "no costs yet" : `${percent(t.margin)} margin`}</small>
               </div>
-              <div className="kpi">
+              <div className="kpi" style={{ gridArea: "collected" }}>
+                <span>Collected</span>
+                <b data-testid="kpi-collected">{peso(t.collected)}</b>
+                <small data-testid="kpi-collected-note">{t.revenue > 0 ? `${percent(t.collected / t.revenue)} of sales` : "no sales yet"}</small>
+              </div>
+              <div className="kpi" style={{ gridArea: "owed" }}>
+                <span>Still owed</span>
+                <b data-testid="kpi-owed" style={t.owed > 0 ? { color: "var(--warn)" } : undefined}>
+                  {peso(t.owed)}
+                </b>
+                <small data-testid="kpi-owed-note">
+                  {t.owedOrders > 0 ? `from ${plural(t.owedOrders, "order", "orders")}` : t.orders > 0 ? "all paid" : "nothing owed"}
+                </small>
+              </div>
+              <div className="kpi" style={{ gridArea: "orders" }}>
                 <span>Orders</span>
                 <b data-testid="kpi-orders">{t.orders}</b>
               </div>
-              <div className="kpi">
+              <div className="kpi" style={{ gridArea: "pieces" }}>
                 <span>Pieces sold</span>
                 <b data-testid="kpi-pieces">{t.pieces}</b>
               </div>

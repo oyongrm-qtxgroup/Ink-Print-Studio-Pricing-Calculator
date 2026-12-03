@@ -12,7 +12,8 @@ function capLabel(v: number): string {
 
 /**
  * Sales per month as columns, one series in the accent color. Each month is a
- * button: hover, tap or keyboard focus shows its sales, profit and orders.
+ * button: hover, tap or keyboard focus shows its sales, what was collected,
+ * profit and orders.
  * The best month carries its value on the cap; everything else is in the
  * readout, the button's name and the table under the chart.
  */
@@ -43,7 +44,7 @@ export function SalesChart({ points }: { points: MonthPoint[] }) {
                 type="button"
                 className="mc-col"
                 data-active={active === i || undefined}
-                aria-label={`${monthLabel(p.key, true)}: sales ${peso(p.revenue)}, profit ${peso(p.profit)}, ${p.orders} ${p.orders === 1 ? "order" : "orders"}`}
+                aria-label={`${monthLabel(p.key, true)}: sales ${peso(p.revenue)}, collected ${peso(p.collected)}, profit ${peso(p.profit)}, ${p.orders} ${p.orders === 1 ? "order" : "orders"}`}
                 onPointerEnter={() => setActive(i)}
                 onPointerLeave={() => setActive((x) => (x === i ? null : x))}
                 onFocus={() => setActive(i)}
@@ -64,6 +65,7 @@ export function SalesChart({ points }: { points: MonthPoint[] }) {
           <div className={`mc-tip${active! > points.length / 2 ? " left" : ""}`} role="status" data-testid="chart-readout">
             <b>{peso(a.revenue)}</b>
             <span>{monthLabel(a.key, true)}</span>
+            <span>Collected {peso(a.collected)}</span>
             <span>Profit {peso(a.profit)}</span>
             <span>
               {a.orders} {a.orders === 1 ? "order" : "orders"}, {a.pieces} {a.pieces === 1 ? "piece" : "pieces"}

@@ -120,7 +120,7 @@ function Orders() {
                 ? "Every order with money still owed, from any month."
                 : listed.length === 0
                   ? "No orders in this period."
-                  : `${plural(listed.length, "order", "orders")}, ${peso(summarize(listed).revenue)} in sales.`}
+                  : periodSummary(listed)}
             </p>
 
             {listed.length > 0 && (
@@ -142,6 +142,12 @@ function Orders() {
       <Tabs />
     </div>
   );
+}
+
+/** "4 orders, ₱14,890.00 in sales, ₱12,170.00 collected." */
+function periodSummary(orders: Order[]): string {
+  const s = summarize(orders);
+  return `${plural(orders.length, "order", "orders")}, ${peso(s.revenue)} in sales, ${peso(s.collected)} collected.`;
 }
 
 function OrderRow({ order: o, onOpen }: { order: Order; onOpen: () => void }) {

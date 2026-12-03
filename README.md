@@ -62,8 +62,8 @@ from the dropdown, and type how many pieces of each and the price per piece (it
 starts at the product's price; change it for a discount or a bulk deal). The
 date starts at today and the customer's name is optional. The **Sales** tab shows
 sales by month for the last 12 months, the best months, and, for this month, the
-last 12 months or all time: sales, profit, orders, pieces sold and the most
-popular products. The **Orders** tab, beside it, lists the orders themselves,
+last 12 months or all time: sales, what of them has been collected and what is
+still owed, profit, orders, pieces sold and the most popular products. The **Orders** tab, beside it, lists the orders themselves,
 newest first, for this month, the last 12 months or all time. Tap an order to
 change or delete it.
 
@@ -76,9 +76,15 @@ all in. A down payment is always less than the order's total (all of it is
 still to collect (after down payments) and from how many orders; **Show them**,
 or the **Not paid** pill on the Orders tab, lists every order with money still
 owed, from any month, each tagged **Not paid** or **Partly paid** with what has
-been paid and what is left. Payment changes no sales or profit figure: a sale
-counts on the day it was ordered. Orders logged before payments were asked
-count as paid.
+been paid and what is left.
+
+Sales count what was sold: an order counts on the day it was ordered, paid or
+not, and so do profit, the month chart, the best months and the most popular
+products. Payments show in **Collected** (orders paid in full, plus down
+payments) and **Still owed**, which always add up to the sales of the period;
+tapping a month, and its row in the table, also shows what of it was collected.
+The app keeps how much was paid, not when, so a payment counts in the month of
+its order. Orders logged before payments were asked count as paid.
 
 Each order keeps what each product cost on the day it was logged, so a later
 price change never rewrites past profit. A product that still needs answers is
