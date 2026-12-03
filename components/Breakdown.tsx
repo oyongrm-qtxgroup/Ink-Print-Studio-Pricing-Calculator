@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { deliveryCost, marginLevel, money, orderProfit, peso, percent } from "@/lib/calc";
+import { deliveryCost, marginLevel, money, orderProfit, orderSheets, peso, percent, sumMoney } from "@/lib/calc";
 import { costProduct } from "@/lib/recipe";
 import type { Category, Library, Product } from "@/lib/types";
 import type { Delivery } from "@/lib/calc";
@@ -51,7 +51,10 @@ export function Breakdown({
   const range = sliderRange(base.cost.totalCost, savedPrice);
   const fuel = library.settings?.delivery_fuel ?? null;
   const pieces = product.order_pieces;
-  const order = pieces ? orderProfit(pieces, result.profit, product.delivery, fuel) : null;
+  // Pieces printed several to a sheet are printed by the whole sheet; the room left on the last one is blank paper.
+  const sheets = pieces ? orderSheets(pieces, cost.parts) : [];
+  const blankPaper = sumMoney(sheets.map((s) => s.blankPaper));
+  const order = pieces ? orderProfit(pieces, result.profit, product.delivery, fuel, blankPaper) : null;
   const target = library.settings?.target_margin ?? 0.3;
   const priceChanged = Math.abs(whatIf - savedPrice) > 0.004;
 
@@ -173,7 +176,19 @@ export function Breakdown({
             </span>
             <span data-testid="order-profit">{peso(order)}</span>
           </div>
-        ) : (
+        ) : null}
+        {order !== null &&
+          sheets.map((sh, i) => (
+            <div key={i} className="r muted" data-testid="order-sheets" style={{ fontSize: 14, marginTop: -4 }}>
+              <span>
+                {sheets.length > 1 ? `${sh.label}: ` : ""}
+                {sh.sheets} {sh.sheets === 1 ? "sheet" : "sheets"}
+                {sh.room > 0 ? ` · ${sh.room} ${sh.room === 1 ? "space" : "spaces"} left blank` : ""}
+              </span>
+              <span style={{ fontSize: 14, fontWeight: 400 }}>{sh.blankPaper > 0 ? `−${money(sh.blankPaper)}` : ""}</span>
+            </div>
+          ))}
+        {(order === null || !pieces) && (
           <div className="r muted">
             <span>Add pieces below to see a whole order</span>
             <span />

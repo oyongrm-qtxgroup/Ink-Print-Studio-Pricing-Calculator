@@ -102,8 +102,17 @@ export interface Part {
   machine_id: string | null;
   /** Printed parts: the printer this part is printed on. */
   printer_id: string | null;
-  /** Minutes for one piece: how long the machine runs, or for a printed part how long its printer prints. */
+  /**
+   * Minutes for one piece: how long the machine runs, or for a printed part how long its printer prints.
+   * For one whole sheet instead when the part (or, for a machine, the product) is made several to a sheet.
+   */
   minutes: number | null;
+  /**
+   * Printed parts: pieces printed together on one sheet (gift tags four to an A4).
+   * Above 1, sheets is 1 and the sheet's paper, ink and printing time are shared by
+   * its pieces. 1 or missing (drafts from before this existed): whole sheets per piece.
+   */
+  pieces_per_sheet?: number;
   ai_fields: AiField[];
   /** AI suggestions for the material, best first (only names already in the library). */
   candidates?: string[];
@@ -116,6 +125,7 @@ export interface Product {
   size: string | null;
   /** Kept for older versions of the app: the first printed part's printer. Each printed part has its own. */
   printer_id: string | null;
+  /** Her minutes for one piece, or for one whole sheet when the product is made several to a sheet (see sheetYield). */
   minutes_per_piece: number | null;
   selling_price: number | null;
   is_template: boolean;

@@ -24,6 +24,12 @@ export interface PrintedPartCost {
   printerLabel?: string;
   /** Wear per printed side of that printer (0 when its wear is spread over years). */
   wearPerSide?: number;
+  /**
+   * Pieces printed together on one sheet (gift tags four to an A4). The sheets,
+   * spoiled sheets and sides above are then for that whole sheet and shared by
+   * its pieces. 1 or missing: one piece uses whole sheets.
+   */
+  piecesPerSheet?: number;
 }
 
 export interface ComponentPartCost {
@@ -46,7 +52,13 @@ export interface MachineUse {
 
 export interface CostInput {
   parts: PartCost[];
+  /** Her minutes for one piece, or for one whole sheet when perSheet is above 1. */
   minutesPerPiece: number;
+  /**
+   * When the product is made several to a sheet and her time is given for one
+   * whole sheet: the pieces that sheet makes. Her minutes are divided by it.
+   */
+  perSheet?: number;
   hourValue: number;
   monthlyOverhead: number;
   hoursPerMonth: number;
@@ -72,6 +84,18 @@ export interface PartBreakdown {
   category?: string;
   lines: Line[];
   total: number;
+  /** A printed part made several to a sheet: what an order needs to count its sheets. */
+  shared?: SheetShare;
+}
+
+/** One sheet (or set of sheets) of a printed part, shared by the pieces printed on it. */
+export interface SheetShare {
+  piecesPerSheet: number;
+  /** Printed sheets for those pieces. */
+  sheets: number;
+  /** Paper bought for them: printed plus spoiled sheets. */
+  paperSheets: number;
+  paperUnitPrice: number;
 }
 
 export interface CostBreakdown {
@@ -187,6 +211,12 @@ function plural(n: number, one: string, many: string): string {
   return n === 1 ? one : many;
 }
 
+/** Pieces from one sheet: a whole number of 1 or more. */
+export function perSheetOf(n: number | null | undefined): number {
+  const v = Number(n);
+  return Number.isInteger(v) && v > 1 ? v : 1;
+}
+
 export function costBreakdown(input: CostInput): CostBreakdown {
   let printedSides = 0;
 
@@ -195,28 +225,38 @@ export function costBreakdown(input: CostInput): CostBreakdown {
 
   const parts: PartBreakdown[] = input.parts.map((part) => {
     if (part.kind === "printed") {
+      // Several pieces on one sheet share its paper, ink and printer wear.
+      const per = perSheetOf(part.piecesPerSheet);
       const paperSheets = part.sheets + part.spoilage;
       const sides = part.sheets * part.sides;
-      printedSides += sides;
+      printedSides += sides / per;
       const key = part.printerId ?? "";
       const pr = byPrinter.get(key) ?? { label: part.printerLabel ?? "Printer", sides: 0, wearPerSide: part.wearPerSide ?? 0 };
-      pr.sides += sides;
+      pr.sides += sides / per;
       byPrinter.set(key, pr);
       const spoiledNote = part.spoilage > 0 ? ` (${qty(part.sheets)} + ${qty(part.spoilage)} spoiled)` : "";
       const inkNote = part.inkNote ? ` (${part.inkNote})` : "";
+      const shareNote = per > 1 ? ` ÷ ${per} pieces` : "";
       const lines: Line[] = [
         {
           label: "Paper",
-          detail: `${qty(paperSheets)} ${plural(paperSheets, "sheet", "sheets")} × ${rate(part.paperUnitPrice)}${spoiledNote}`,
-          amount: round2(paperSheets * part.paperUnitPrice),
+          detail: `${qty(paperSheets)} ${plural(paperSheets, "sheet", "sheets")}${shareNote} × ${rate(part.paperUnitPrice)}${spoiledNote}`,
+          amount: round2((paperSheets * part.paperUnitPrice) / per),
         },
         {
           label: "Ink",
-          detail: `${qty(sides)} ${plural(sides, "side", "sides")} × ${rate(part.inkCostPerSide)}${inkNote}`,
-          amount: round2(sides * part.inkCostPerSide),
+          detail: `${qty(sides)} ${plural(sides, "side", "sides")}${shareNote} × ${rate(part.inkCostPerSide)}${inkNote}`,
+          amount: round2((sides * part.inkCostPerSide) / per),
         },
       ];
-      return { label: part.label, kind: part.kind, category: "paper", lines, total: sumMoney(lines.map((l) => l.amount)) };
+      return {
+        label: part.label,
+        kind: part.kind,
+        category: "paper",
+        lines,
+        total: sumMoney(lines.map((l) => l.amount)),
+        ...(per > 1 ? { shared: { piecesPerSheet: per, sheets: part.sheets, paperSheets, paperUnitPrice: part.paperUnitPrice } } : {}),
+      };
     }
     const line: Line = {
       label: part.label,
@@ -229,10 +269,16 @@ export function costBreakdown(input: CostInput): CostBreakdown {
   const materials = sumMoney(parts.map((p) => p.total));
   const shopPerMinute = shopOverheadPerMinute(input.monthlyOverhead, input.hoursPerMonth);
 
+  // Her time can be given for a whole sheet of pieces; everything after works per piece.
+  const perSheet = perSheetOf(input.perSheet);
+  const minutes = input.minutesPerPiece / perSheet;
   const time: Line = {
     label: "Your time",
-    detail: `${qty(input.minutesPerPiece)} min at ${rate(input.hourValue)} per hour`,
-    amount: round2((input.minutesPerPiece * input.hourValue) / 60),
+    detail:
+      perSheet > 1
+        ? `${qty(input.minutesPerPiece)} min for a sheet of ${perSheet} at ${rate(input.hourValue)} per hour`
+        : `${qty(input.minutesPerPiece)} min at ${rate(input.hourValue)} per hour`,
+    amount: round2((minutes * input.hourValue) / 60),
   };
   const wear: Line[] = [...byPrinter.values()]
     .filter((pr) => pr.wearPerSide > 0)
@@ -245,8 +291,8 @@ export function costBreakdown(input: CostInput): CostBreakdown {
   const machineWearPerMinute = shopOverheadPerMinute(input.machineWearPerMonth ?? 0, input.hoursPerMonth);
   const machineWear: Line = {
     label: "Machine wear",
-    detail: `${qty(input.minutesPerPiece)} min × ${rate(machineWearPerMinute)}`,
-    amount: round2(input.minutesPerPiece * machineWearPerMinute),
+    detail: `${qty(minutes)} min × ${rate(machineWearPerMinute)}`,
+    amount: round2(minutes * machineWearPerMinute),
   };
   const kwhRate = input.electricityRate ?? 0;
   const electricity: Line[] = (input.machines ?? []).map((m) => ({
@@ -257,8 +303,8 @@ export function costBreakdown(input: CostInput): CostBreakdown {
   const electricityTotal = sumMoney(electricity.map((l) => l.amount));
   const shop: Line = {
     label: "Shop overhead",
-    detail: `${qty(input.minutesPerPiece)} min × ${rate(shopPerMinute)}`,
-    amount: round2(input.minutesPerPiece * shopPerMinute),
+    detail: `${qty(minutes)} min × ${rate(shopPerMinute)}`,
+    amount: round2(minutes * shopPerMinute),
   };
   const overhead = sumMoney([wearTotal, machineWear.amount, electricityTotal, shop.amount]);
   const totalCost = sumMoney([materials, time.amount, overhead]);
@@ -293,9 +339,53 @@ export function deliveryCost(delivery: Delivery, fuel: number | null | undefined
   return delivery === "we_deliver" ? round2(fuel ?? 0) : 0;
 }
 
-/** pieces × profit − delivery (zero when the customer pays). */
-export function orderProfit(pieces: number, profitPerPiece: number, delivery: Delivery, fuel: number | null | undefined): number {
-  return sumMoney([round2(pieces * profitPerPiece), -deliveryCost(delivery, fuel)]);
+/**
+ * pieces × profit − paper left blank on the last sheets − delivery (zero when
+ * the customer pays). The blank paper comes from orderSheets.
+ */
+export function orderProfit(
+  pieces: number,
+  profitPerPiece: number,
+  delivery: Delivery,
+  fuel: number | null | undefined,
+  blankPaper = 0,
+): number {
+  return sumMoney([round2(pieces * profitPerPiece), -round2(blankPaper), -deliveryCost(delivery, fuel)]);
+}
+
+/** Sheets an order takes of a printed part made several to a sheet. */
+export interface OrderSheets {
+  label: string;
+  /** Printed sheets for the whole order. */
+  sheets: number;
+  /** Pieces that would still fit on the last sheet. */
+  room: number;
+  /** Paper for that empty room, which no piece pays for. */
+  blankPaper: number;
+}
+
+/**
+ * Pieces printed several to a sheet are only ever bought by the whole sheet:
+ * 30 gift tags at 4 to a sheet take 8 sheets, with room for 2 more on the last.
+ * Each piece already pays its share of a sheet, so only the paper for that
+ * empty room is extra (paper only, like spoiled sheets).
+ */
+export function orderSheets(pieces: number, parts: PartBreakdown[]): OrderSheets[] {
+  if (!(pieces > 0)) return [];
+  return parts.flatMap((p) => {
+    if (!p.shared) return [];
+    const { piecesPerSheet, sheets, paperSheets, paperUnitPrice } = p.shared;
+    const runs = Math.ceil(pieces / piecesPerSheet);
+    const room = runs * piecesPerSheet - pieces;
+    return [
+      {
+        label: p.label,
+        sheets: runs * sheets,
+        room,
+        blankPaper: round2((room * paperSheets * paperUnitPrice) / piecesPerSheet),
+      },
+    ];
+  });
 }
 
 /** Margin as a percentage rounded to one decimal, half away from zero. */

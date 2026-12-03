@@ -3,6 +3,7 @@
 // so the screen can ask for it with a tap instead of guessing.
 import {
   costBreakdown,
+  perSheetOf,
   priceResult,
   shopOverheadPerMinute,
   unitPrice,
@@ -154,6 +155,25 @@ export function partIsPrinted(part: Part) {
   return part.kind === "printed";
 }
 
+/** Pieces from one sheet of a printed part: 1 unless she said several are printed together. */
+export function piecesPerSheetOf(part: Pick<Part, "kind" | "pieces_per_sheet">): number {
+  return part.kind === "printed" ? perSheetOf(part.pieces_per_sheet) : 1;
+}
+
+/**
+ * How many pieces one sheet of this product makes, when every printed part says
+ * the same number above 1 (gift tags four to an A4: 4). Her time and the other
+ * machines' minutes are then for one whole sheet, and are divided by it.
+ * 1 for anything else, so a product mixing whole sheets with shared sheets keeps
+ * its times per piece.
+ */
+export function sheetYield(product: Pick<Product, "parts">): number {
+  const printed = product.parts.filter((p) => p.kind === "printed");
+  if (printed.length === 0) return 1;
+  const n = piecesPerSheetOf(printed[0]);
+  return printed.every((p) => piecesPerSheetOf(p) === n) ? n : 1;
+}
+
 /** Everything still needed before a cost can be worked out (price included). */
 export function missingFor(product: Product, lib: Library): Missing[] {
   return resolve(product, lib).missing;
@@ -179,6 +199,8 @@ function resolve(raw: Product, lib: Library): { input: CostInput | null; missing
   const parts: PartCost[] = [];
   // Minutes on each machine for one piece, printers included, so each machine has one electricity line.
   const used = new Map<string, { machine: Machine; minutes: number }>();
+  // Made several to a sheet: her time and the other machines' minutes are for the whole sheet.
+  const perSheet = sheetYield(product);
 
   /** A machine (or printer) runs for these minutes for one piece of part i. */
   const runs = (machine: Machine, minutes: number | null, i: number) => {
@@ -201,7 +223,7 @@ function resolve(raw: Product, lib: Library): { input: CostInput | null; missing
       const machine = part.machine_id ? machineById.get(part.machine_id) : undefined;
       if (!machine) missing.push({ type: "part_machine", part: i });
       if (part.minutes == null) missing.push({ type: "part_minutes", part: i });
-      if (machine) runs(machine, part.minutes, i);
+      if (machine) runs(machine, part.minutes == null ? null : Number(part.minutes) / perSheet, i);
       return;
     }
 
@@ -215,7 +237,9 @@ function resolve(raw: Product, lib: Library): { input: CostInput | null; missing
       const printer = part.printer_id ? printerById.get(part.printer_id) : undefined;
       if (!printer) missing.push({ type: "part_printer", part: i });
       if (part.minutes == null) missing.push({ type: "part_print_minutes", part: i });
-      if (printer) runs(printer, part.minutes, i);
+      // Printing time is for one whole sheet when several pieces are printed on it.
+      const per = piecesPerSheetOf(part);
+      if (printer) runs(printer, part.minutes == null ? null : Number(part.minutes) / per, i);
 
       let inkCost: number | undefined;
       let inkNote: string | undefined;
@@ -263,6 +287,7 @@ function resolve(raw: Product, lib: Library): { input: CostInput | null; missing
           printerId: printer.id,
           printerLabel: printer.name,
           wearPerSide: printerWear(printer),
+          ...(per > 1 ? { piecesPerSheet: per } : {}),
         });
       }
     } else {
@@ -300,6 +325,7 @@ function resolve(raw: Product, lib: Library): { input: CostInput | null; missing
     input: {
       parts,
       minutesPerPiece: Number(product.minutes_per_piece),
+      ...(perSheet > 1 ? { perSheet } : {}),
       hourValue: Number(s!.hour_value),
       monthlyOverhead: Number(s!.monthly_overhead),
       hoursPerMonth: Number(s!.hours_per_month),
@@ -371,6 +397,7 @@ export function newPart(kind: Part["kind"], label: string): Part {
     machine_id: null,
     printer_id: null,
     minutes: null,
+    pieces_per_sheet: 1,
     ai_fields: [],
   };
 }

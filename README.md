@@ -45,6 +45,17 @@ machines (laminator, cutter, heat press and so on) are tapped under **Other
 machines used**, each with its minutes. A printer is chosen in one place only,
 so its power is counted once.
 
+**Several pieces on one sheet.** Gift tags, small cards, bookmarks and the like
+are printed several to a sheet. On the printed part, under **Paper for one
+piece**, tap **Several on one sheet** and pick how many come out of one sheet.
+When the product's size is set (say 4x4) the app works out how many fit edge to
+edge (four on an A4) and offers that number; leave less if you need gaps for
+cutting. The sheet's paper, ink and printing time are then shared by its
+pieces, and **Time to make one sheet of 4** asks for the cutting and packing of
+the whole sheet. The selling price stays per piece. An order is printed by the
+sheet: 30 tags at 4 to a sheet take 8 sheets, and the paper for the 2 spaces
+left blank on the last sheet comes off the order's profit.
+
 **Sales.** The **Sales** tab logs each order: tap **+ Log an order** (or **Log an
 order of this** on a product), pick products from the dropdown, and type how many
 pieces of each and the price per piece (it starts at the product's price; change
@@ -61,20 +72,26 @@ counted in sales but left out of profit until the order is saved again.
 ## How the money is worked out
 
 ```
-materials = for each printed part: (sheets + spoiled sheets) × paper price per sheet
-                                   + printed sides × ink cost per side
+materials = for each printed part: (sheets + spoiled sheets) × paper price per sheet ÷ pieces per sheet
+                                   + printed sides × ink cost per side ÷ pieces per sheet
           + for each other part:   quantity × price per piece
 time      = minutes per piece × hour value ÷ 60
-overhead  = for each printer: its printed sides × its wear per side  (only printers set up per side)
+            (minutes per piece = minutes for one sheet ÷ pieces per sheet, when
+             every printed part makes the same number of pieces from a sheet)
+overhead  = for each printer: its printed sides ÷ pieces per sheet × its wear per side  (only printers set up per side)
           + minutes per piece × machine wear per minute
           + for each printer and machine used:
               watts ÷ 1000 × minutes ÷ 60 × rate per kWh
-              (a printer's minutes are its printed parts' printing times added up)
+              (a printer's minutes are its printed parts' printing times added up,
+               each ÷ its pieces per sheet)
           + minutes per piece × (monthly overhead ÷ (hours per month × 60))
 profit    = selling price − materials − time − overhead
 margin    = profit ÷ selling price       (30% and up good, 15–30 warning, under 15 bad)
 you keep  = profit + time                (the labor is your own time)
-order     = pieces × profit − delivery   (fuel only when you deliver by motorcycle)
+order     = pieces × profit − blank paper − delivery   (fuel only when you deliver by motorcycle)
+blank paper = for each printed part with several pieces per sheet:
+              spaces left on the last sheet ÷ pieces per sheet × paper for one sheet
+              (30 tags at 4 to a sheet: 8 sheets, 2 spaces, half a sheet of paper)
 
 ink cost per side (printer priced from its bottles)
           = ml for a full A4 photo × coverage × sheet area in A4s × price per ml
@@ -93,7 +110,8 @@ Settings. A printer can still be priced the old way, with a typed ink cost per
 side and wear per side or from lifetime pages; existing printers keep that
 until they are switched.
 
-Spoiled sheets add paper only. Each line is rounded to the centavo and totals
+Pieces per sheet is 1 unless the part says **Several on one sheet**, so every
+product entered before it prices exactly as it did. Spoiled sheets add paper only. Each line is rounded to the centavo and totals
 add up the rounded lines. See `lib/calc.ts`, `lib/ink.ts`, `lib/recipe.ts` and
 their tests.
 

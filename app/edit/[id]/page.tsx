@@ -5,10 +5,10 @@ import { useReady } from "@/components/AppProvider";
 import { Breakdown } from "@/components/Breakdown";
 import { PartsStep, partsGaps } from "@/components/PartsStep";
 import { AmountInput, Chip, ErrorText, Screen, Stepper, TopBar, Tabs } from "@/components/ui";
-import { peso } from "@/lib/calc";
+import { peso, round2 } from "@/lib/calc";
 import { saveProduct, saveSettings, signedPhotoUrls } from "@/lib/data";
 import { dropDraft, getDraft, putDraft, type Draft, type DraftStep } from "@/lib/draft";
-import { emptyProduct, normalizeProduct } from "@/lib/recipe";
+import { emptyProduct, normalizeProduct, sheetYield } from "@/lib/recipe";
 import type { Library, Product } from "@/lib/types";
 
 export default function EditPage() {
@@ -111,12 +111,16 @@ function Editor() {
 
   if (draft.step === "time") {
     const ready = p.minutes_per_piece != null && p.selling_price != null && p.selling_price > 0;
+    // Made several to a sheet: her time is for a whole sheet, and an order is printed by the sheet.
+    const perSheet = sheetYield(p);
+    const orderRuns = perSheet > 1 && p.order_pieces ? Math.ceil(p.order_pieces / perSheet) : null;
+    const orderRoom = orderRuns != null ? orderRuns * perSheet - p.order_pieces! : 0;
     return (
       <div className="app has-bar narrow">
         <TopBar title="Time and price" aside="last step" back={() => go("parts")} />
         <div className="body">
           <div className="field">
-            <span className="label">Time to make one</span>
+            <span className="label">{perSheet > 1 ? `Time to make one sheet of ${perSheet}` : "Time to make one"}</span>
             <div className="timer">
               <b data-testid="minutes">{p.minutes_per_piece != null ? `${p.minutes_per_piece} min` : "– min"}</b>
               <Stepper
@@ -132,7 +136,14 @@ function Editor() {
                   </Chip>
                 ))}
               </div>
-              <span className="help">Assembly, cutting and packing for one piece · your hour is set at {peso(library.settings?.hour_value ?? 0)}</span>
+              <span className="help">
+                {perSheet > 1
+                  ? `Cutting and packing all ${perSheet} pieces from one sheet${
+                      p.minutes_per_piece != null ? ` · ${round2(p.minutes_per_piece / perSheet)} min for each piece` : ""
+                    }`
+                  : "Assembly, cutting and packing for one piece"}{" "}
+                · your hour is set at {peso(library.settings?.hour_value ?? 0)}
+              </span>
             </div>
           </div>
           <AmountInput
@@ -153,6 +164,12 @@ function Editor() {
                 </button>
               )}
             </div>
+            {orderRuns != null && (
+              <span className="help" data-testid="order-sheets-hint">
+                {orderRuns} {orderRuns === 1 ? "sheet" : "sheets"} at {perSheet} to a sheet
+                {orderRoom > 0 ? `, room for ${orderRoom} more on the last` : ""}
+              </span>
+            )}
             <div className="chips">
               {[10, 20, 50, 100].map((n) => (
                 <Chip key={n} on={p.order_pieces === n} onClick={() => update((x) => ({ ...x, order_pieces: n }))}>

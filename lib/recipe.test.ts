@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { percent } from "./calc";
+import { orderSheets, percent } from "./calc";
 import {
   costProduct,
   defaultPrinterFor,
@@ -8,7 +8,10 @@ import {
   machinesWearPerMonth,
   missingFor,
   newMachinePart,
+  newPart,
   normalizeProduct,
+  piecesPerSheetOf,
+  sheetYield,
 } from "./recipe";
 import { otherMachinesOf, type Library, type Machine, type Part, type Product } from "./types";
 
@@ -516,5 +519,135 @@ describe("the printer a new printed part starts on", () => {
   it("picks her only printer, or none when she has several", () => {
     expect(defaultPrinterFor(emptyProduct("x"), lib)).toBe("tank");
     expect(defaultPrinterFor(emptyProduct("x"), twoPrinterLib)).toBeNull();
+  });
+});
+
+// Gift tags, four 4x4 photos to a glossy A4, on a bottle-ink printer.
+const canon: Machine = {
+  id: "canon",
+  name: "Canon G4770",
+  kind: "printer",
+  wear_mode: "years",
+  wear_per_side: null,
+  printer_price: 12000,
+  lifetime_pages: null,
+  years: 5,
+  watts: 20,
+  ink_mode: "bottles",
+};
+const tagLib: Library = {
+  settings: { ...lib.settings!, hour_value: 50, monthly_overhead: 800, electricity_rate: 20 },
+  materials: [{ id: "glossy", name: "Glossy Paper 260 gsm", category: "paper", pack_price: 266, pack_size: 100, paper_size: "A4" }],
+  machines: [canon, { ...laminator, watts: 400 }],
+  inks: ["Black", "Cyan", "Magenta", "Yellow"].map((name, position) => ({
+    id: `c-${position}`,
+    printer_id: "canon",
+    position,
+    name,
+    bottle_price: 389,
+    bottle_ml: 65,
+  })),
+  inkRates: [],
+};
+const tagPrint = (perSheet: number, extra: Partial<Part> = {}) =>
+  part({
+    label: "Tag print",
+    material_id: "glossy",
+    sheets: 1,
+    sides: 1,
+    color_mode: "color",
+    coverage: "full",
+    printer_id: "canon",
+    minutes: 3,
+    pieces_per_sheet: perSheet,
+    ...extra,
+  });
+const giftTags: Product = {
+  ...emptyProduct("tags"),
+  name: "Christmas Gift Tag",
+  size: "4x4",
+  minutes_per_piece: 4,
+  selling_price: 7,
+  parts: [tagPrint(4), { ...newMachinePart(laminator), minutes: 2 }],
+};
+
+describe("pieces printed several to a sheet", () => {
+  it("shares the sheet's paper and ink across its pieces", () => {
+    const { cost, missing } = costProduct(giftTags, tagLib);
+    expect(missing).toEqual([]);
+    expect(cost!.parts[0].lines).toEqual([
+      { label: "Paper", detail: "1 sheet ÷ 4 pieces × 2.66", amount: 0.67 },
+      // ₱389 ÷ 65 ml × 0.8 ml for a full A4 = ₱4.7877 a side, a quarter each
+      { label: "Ink", detail: "1 side ÷ 4 pieces × 4.7877 (full photo, A4)", amount: 1.2 },
+    ]);
+  });
+
+  it("her time, the printing time and the other machines' minutes are for the whole sheet", () => {
+    const { cost } = costProduct(giftTags, tagLib);
+    expect(cost!.time.detail).toBe("4 min for a sheet of 4 at 50.00 per hour");
+    expect(cost!.time.amount).toBe(0.83);
+    expect(cost!.shop.detail).toBe("1 min × 0.0833");
+    expect(cost!.electricity).toEqual([
+      { label: "Canon G4770", detail: "0.75 min at 20 W", amount: 0.01 },
+      { label: "A3 laminator", detail: "0.5 min at 400 W", amount: 0.07 },
+    ]);
+  });
+
+  it("prices the same as a quarter of everything", () => {
+    const quarter: Product = {
+      ...giftTags,
+      minutes_per_piece: 1,
+      parts: [tagPrint(1, { sheets: 0.25, minutes: 0.75 }), { ...newMachinePart(laminator), minutes: 0.5 }],
+    };
+    expect(costProduct(giftTags, tagLib).cost!.totalCost).toBe(costProduct(quarter, tagLib).cost!.totalCost);
+  });
+
+  it("one sheet per tag charges the whole sheet to every tag", () => {
+    const whole = costProduct({ ...giftTags, parts: [tagPrint(1), giftTags.parts[1]] }, tagLib);
+    const shared = costProduct(giftTags, tagLib);
+    expect(whole.cost!.materials).toBe(7.45); // 2.66 + 4.79
+    expect(shared.cost!.materials).toBe(1.87); // 0.67 + 1.20
+    expect(whole.result!.profit).toBeLessThan(0);
+    expect(shared.result!.profit).toBeGreaterThan(0);
+  });
+
+  it("an order of 30 takes 8 sheets, with room for 2 more", () => {
+    const { cost } = costProduct(giftTags, tagLib);
+    expect(orderSheets(30, cost!.parts)).toEqual([{ label: "Tag print", sheets: 8, room: 2, blankPaper: 1.33 }]);
+  });
+
+  it("a product mixing whole sheets and shared sheets keeps her time per piece", () => {
+    const mixed: Product = {
+      ...giftTags,
+      parts: [tagPrint(4), tagPrint(1, { label: "Card", minutes: 2 }), { ...newMachinePart(laminator), minutes: 2 }],
+    };
+    expect(sheetYield(mixed)).toBe(1);
+    const { cost } = costProduct(mixed, tagLib);
+    expect(cost!.time.detail).toBe("4 min at 50.00 per hour");
+    // the tag's printing is still shared by its sheet: 3 ÷ 4 + 2 for the card
+    expect(cost!.electricity[0].detail).toBe("2.75 min at 20 W");
+    expect(cost!.electricity[1].detail).toBe("2 min at 400 W");
+  });
+
+  it("parts saved before pieces per sheet existed use whole sheets", () => {
+    const old: Part = { ...tagPrint(1) };
+    delete old.pieces_per_sheet;
+    expect(piecesPerSheetOf(old)).toBe(1);
+    expect(sheetYield({ parts: [old] })).toBe(1);
+    expect(costProduct({ ...giftTags, parts: [old] }, tagLib).cost!.parts[0].lines[0].detail).toBe("1 sheet × 2.66");
+  });
+
+  it("only printed parts share a sheet, and only by a whole number above 1", () => {
+    expect(piecesPerSheetOf({ kind: "component", pieces_per_sheet: 4 })).toBe(1);
+    expect(piecesPerSheetOf({ kind: "printed", pieces_per_sheet: 0 })).toBe(1);
+    expect(piecesPerSheetOf({ kind: "printed", pieces_per_sheet: 2.5 })).toBe(1);
+    expect(piecesPerSheetOf({ kind: "printed", pieces_per_sheet: 6 })).toBe(6);
+    expect(sheetYield({ parts: [] })).toBe(1);
+    expect(sheetYield(giftTags)).toBe(4);
+    expect(newPart("printed", "x").pieces_per_sheet).toBe(1);
+  });
+
+  it("a template keeps its pieces per sheet", () => {
+    expect(fromTemplate({ ...giftTags, is_template: true }, "copy").parts[0].pieces_per_sheet).toBe(4);
   });
 });

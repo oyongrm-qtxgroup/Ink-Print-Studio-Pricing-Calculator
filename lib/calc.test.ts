@@ -5,6 +5,7 @@ import {
   marginLevel,
   money,
   orderProfit,
+  orderSheets,
   percent,
   peso,
   priceResult,
@@ -16,6 +17,7 @@ import {
   wearPerMonth,
   wearPerSide,
   type CostInput,
+  type PrintedPartCost,
 } from "./calc";
 
 // The printer both printed parts are printed on, worn ₱0.80 a printed side.
@@ -263,5 +265,122 @@ describe("machines: wear over the years and electricity", () => {
     });
     expect(cost.parts[0].lines[1].detail).toBe("1 side × 9.5754 (full photo, A3)");
     expect(cost.parts[0].lines[1].amount).toBe(9.58);
+  });
+});
+
+// The shop's Christmas gift tag: four 4x4 photos printed on one glossy A4.
+// Her prices, read off the app: ₱2.66 a sheet, ₱4.5063 of ink for a full A4
+// photo side, ₱50 an hour, shop overhead ₱0.0833 and machine wear ₱0.1139 a
+// minute (160 working hours), a 20 W printer.
+const giftTag = (piecesPerSheet: number, minutes: number, printMinutes: number, perSheet?: number): CostInput => ({
+  parts: [
+    {
+      kind: "printed",
+      label: "Tag print",
+      sheets: 1,
+      spoilage: 0,
+      sides: 1,
+      paperUnitPrice: 2.66,
+      inkCostPerSide: 4.5063,
+      inkNote: "full photo, A4",
+      ...(piecesPerSheet > 1 ? { piecesPerSheet } : {}),
+    },
+  ],
+  minutesPerPiece: minutes,
+  ...(perSheet ? { perSheet } : {}),
+  hourValue: 50,
+  monthlyOverhead: 800,
+  hoursPerMonth: 160,
+  machineWearPerMonth: 1093.44,
+  machines: [{ label: "Canon G4770", minutes: printMinutes, watts: 20 }],
+  electricityRate: 20,
+});
+
+describe("several pieces printed on one sheet", () => {
+  it("entered as one sheet per tag, the whole sheet lands on one ₱7 tag (what she saw)", () => {
+    const cost = costBreakdown(giftTag(1, 4, 3));
+    expect(cost.materials).toBe(7.17);
+    expect(cost.totalCost).toBe(11.31);
+    const r = priceResult(cost, 7);
+    expect(r.profit).toBe(-4.31);
+    expect(percent(r.margin)).toBe("−61.6%");
+  });
+
+  it("four to a sheet share its paper and ink", () => {
+    const cost = costBreakdown(giftTag(4, 4, 0.75, 4));
+    expect(cost.parts[0].lines).toEqual([
+      { label: "Paper", detail: "1 sheet ÷ 4 pieces × 2.66", amount: 0.67 },
+      { label: "Ink", detail: "1 side ÷ 4 pieces × 4.5063 (full photo, A4)", amount: 1.13 },
+    ]);
+    expect(cost.materials).toBe(1.8);
+    expect(cost.printedSides).toBe(0.25);
+  });
+
+  it("her time for the whole sheet is shared too", () => {
+    const cost = costBreakdown(giftTag(4, 4, 0.75, 4));
+    expect(cost.time).toEqual({ label: "Your time", detail: "4 min for a sheet of 4 at 50.00 per hour", amount: 0.83 });
+    expect(cost.machineWear.detail).toBe("1 min × 0.1139");
+    expect(cost.machineWear.amount).toBe(0.11);
+    expect(cost.shop.detail).toBe("1 min × 0.0833");
+    expect(cost.shop.amount).toBe(0.08);
+    // 3 minutes of printing for the sheet is 0.75 for each tag
+    expect(cost.electricity).toEqual([{ label: "Canon G4770", detail: "0.75 min at 20 W", amount: 0.01 }]);
+    expect(cost.overhead).toBe(0.2);
+    expect(cost.totalCost).toBe(2.83);
+  });
+
+  it("at ₱7 a tag: profit ₱4.17, 59.6% margin", () => {
+    const r = priceResult(costBreakdown(giftTag(4, 4, 0.75, 4)), 7);
+    expect(r.profit).toBe(4.17);
+    expect(percent(r.margin)).toBe("59.6%");
+    expect(marginLevel(r.margin)).toBe("good");
+  });
+
+  it("costs the same as a quarter of everything entered by hand", () => {
+    const shared = costBreakdown(giftTag(4, 4, 0.75, 4));
+    const quarter = costBreakdown({ ...giftTag(1, 1, 0.75), parts: [{ ...giftTag(1, 1, 0.75).parts[0], sheets: 0.25 } as PrintedPartCost] });
+    expect(shared.totalCost).toBe(quarter.totalCost);
+  });
+
+  it("spoiled sheets and printer wear are shared the same way", () => {
+    const cost = costBreakdown({
+      ...giftTag(4, 4, 0.75, 4),
+      parts: [{ ...(giftTag(4, 4, 0.75, 4).parts[0] as PrintedPartCost), spoilage: 1, sides: 2, ...tank }],
+    });
+    expect(cost.parts[0].lines[0]).toEqual({ label: "Paper", detail: "2 sheets ÷ 4 pieces × 2.66 (1 + 1 spoiled)", amount: 1.33 });
+    expect(cost.parts[0].lines[1]).toEqual({ label: "Ink", detail: "2 sides ÷ 4 pieces × 4.5063 (full photo, A4)", amount: 2.25 });
+    expect(cost.wear).toEqual([{ label: "A3 tank inkjet", detail: "0.5 sides × 0.80", amount: 0.4 }]);
+  });
+
+  it("a part on whole sheets reads exactly as before", () => {
+    const cost = costBreakdown({ ...giftTag(1, 4, 3), perSheet: 1 });
+    expect(cost.parts[0].lines[0].detail).toBe("1 sheet × 2.66");
+    expect(cost.time.detail).toBe("4 min at 50.00 per hour");
+    expect(cost.parts[0].shared).toBeUndefined();
+  });
+});
+
+describe("an order of pieces printed several to a sheet", () => {
+  const cost = costBreakdown(giftTag(4, 4, 0.75, 4));
+  const profit = priceResult(cost, 7).profit;
+
+  it("30 tags at 4 to a sheet take 8 sheets, with room for 2 more on the last", () => {
+    expect(orderSheets(30, cost.parts)).toEqual([{ label: "Tag print", sheets: 8, room: 2, blankPaper: 1.33 }]);
+  });
+
+  it("the blank paper on the last sheet comes off the order", () => {
+    // 30 × 4.17 = 125.10, less half a sheet of blank paper (2 × ₱2.66 ÷ 4)
+    expect(orderProfit(30, profit, "customer", null, 1.33)).toBe(123.77);
+    expect(orderProfit(30, profit, "we_deliver", 60, 1.33)).toBe(63.77);
+  });
+
+  it("a full last sheet leaves nothing blank", () => {
+    expect(orderSheets(32, cost.parts)).toEqual([{ label: "Tag print", sheets: 8, room: 0, blankPaper: 0 }]);
+    expect(orderSheets(1, cost.parts)).toEqual([{ label: "Tag print", sheets: 1, room: 3, blankPaper: 2 }]);
+  });
+
+  it("parts on whole sheets and empty orders count no sheets here", () => {
+    expect(orderSheets(30, costBreakdown(a3Calendar).parts)).toEqual([]);
+    expect(orderSheets(0, cost.parts)).toEqual([]);
   });
 });

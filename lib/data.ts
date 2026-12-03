@@ -1,6 +1,7 @@
 // Reads and writes against Supabase. Row level security limits every query
 // to the signed-in user's own rows, so no user_id filters are needed here.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { piecesPerSheetOf } from "./recipe";
 import type { AiField, Ink, InkRate, Library, Machine, Material, Order, Part, Product, Settings } from "./types";
 
 export const PHOTO_BUCKET = "product-photos";
@@ -66,6 +67,8 @@ interface PartRow {
   machine_id: string | null;
   printer_id: string | null;
   minutes: number | null;
+  /** Missing until the pieces_per_sheet migration is applied. */
+  pieces_per_sheet?: number | null;
   ai_fields: AiField[] | null;
 }
 
@@ -97,6 +100,7 @@ function toProduct(r: ProductRow): Product {
         machine_id: p.machine_id ?? null,
         printer_id: p.printer_id ?? null,
         minutes: n(p.minutes),
+        pieces_per_sheet: n(p.pieces_per_sheet) ?? 1,
         ai_fields: p.ai_fields ?? [],
       })),
     photos: [...(product_photos ?? [])].sort((a, b) => a.position - b.position).map((p) => p.path),
@@ -139,6 +143,7 @@ export async function saveProduct(sb: SupabaseClient, p: Product): Promise<void>
       machine_id: x.kind === "machine" ? x.machine_id : null,
       printer_id: x.kind === "printed" ? x.printer_id : null,
       minutes: x.kind === "component" ? null : x.minutes,
+      pieces_per_sheet: piecesPerSheetOf(x),
       ai_fields: x.ai_fields,
     })),
   };

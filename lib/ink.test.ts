@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { round2 } from "./calc";
-import { inkCostPerSide, inkPricePerMl, isBlackInk, pricePerMl, sheetAreaInA4 } from "./ink";
+import { inkCostPerSide, inkPricePerMl, isBlackInk, piecesThatFit, pricePerMl, sheetAreaInA4, sizeInMm } from "./ink";
 
 describe("sheet area in A4s", () => {
   it("knows the named sizes", () => {
@@ -26,6 +26,41 @@ describe("sheet area in A4s", () => {
     expect(sheetAreaInA4("square")).toBeNull();
     expect(sheetAreaInA4("1x1")).toBeNull(); // a typo, not a sheet
     expect(sheetAreaInA4("5000x5000")).toBeNull();
+  });
+});
+
+describe("how many pieces fit on a sheet", () => {
+  it("reads sizes in mm", () => {
+    expect(sizeInMm("A4")).toEqual([210, 297]);
+    expect(sizeInMm("4x4")).toEqual([101.6, 101.6]);
+    expect(sizeInMm("10x15 cm")).toEqual([100, 150]);
+    expect(sizeInMm("Other")).toBeNull();
+  });
+
+  it("4x4 gift tags fit four to an A4", () => {
+    expect(piecesThatFit("4x4", "A4")).toBe(4);
+  });
+
+  it("turns the piece whichever way fits more", () => {
+    expect(piecesThatFit("A6", "A4")).toBe(4);
+    expect(piecesThatFit("A5", "A4")).toBe(2);
+    expect(piecesThatFit("4R", "A4")).toBe(2);
+    expect(piecesThatFit("3x3", "A4")).toBe(6);
+    // Business cards: 12 edge to edge, turned sideways. With gaps for cutting it is
+    // usually 10, which is why the number is only offered, never assumed.
+    expect(piecesThatFit("3.5x2", "A4")).toBe(12);
+    expect(piecesThatFit("A4", "A3")).toBe(2);
+  });
+
+  it("one when it is the sheet, none when it is bigger", () => {
+    expect(piecesThatFit("A4", "A4")).toBe(1);
+    expect(piecesThatFit("A3", "A4")).toBe(0);
+  });
+
+  it("null when either size cannot be read", () => {
+    expect(piecesThatFit("Other", "A4")).toBeNull();
+    expect(piecesThatFit("4x4", null)).toBeNull();
+    expect(piecesThatFit(null, "A4")).toBeNull();
   });
 });
 

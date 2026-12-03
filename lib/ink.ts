@@ -49,15 +49,15 @@ const KNOWN_MM: Record<string, [number, number]> = {
 };
 
 /**
- * Sheet area in A4s (A3 = 2, A5 = 0.5), or null when the size cannot be read.
- * Besides the named sizes it reads "8.5x13" (inches when both sides are 20 or
- * less), "210x297mm", "10x15 cm" and "4x6 in".
+ * Width and height in mm, or null when the size cannot be read. Besides the
+ * named sizes it reads "8.5x13" (inches when both sides are 20 or less),
+ * "210x297mm", "10x15 cm" and "4x6 in".
  */
-export function sheetAreaInA4(size: string | null | undefined): number | null {
+export function sizeInMm(size: string | null | undefined): [number, number] | null {
   const s = (size ?? "").trim().toLowerCase();
   if (!s) return null;
   const known = KNOWN_MM[s];
-  if (known) return (known[0] * known[1]) / A4_MM2;
+  if (known) return known;
   const m = s.match(/^(\d+(?:\.\d+)?)\s*(?:x|×|by|\*)\s*(\d+(?:\.\d+)?)\s*(mm|cm|in|inch|inches|")?$/);
   if (!m) return null;
   const a = Number(m[1]);
@@ -65,9 +65,34 @@ export function sheetAreaInA4(size: string | null | undefined): number | null {
   if (!(a > 0 && b > 0)) return null;
   const unit = m[3] ?? (Math.max(a, b) <= 20 ? "in" : "mm");
   const k = unit === "mm" ? 1 : unit === "cm" ? 10 : MM_PER_IN;
-  const area = (a * k * (b * k)) / A4_MM2;
+  return [a * k, b * k];
+}
+
+/**
+ * Sheet area in A4s (A3 = 2, A5 = 0.5), or null when the size cannot be read.
+ * Reads the same sizes as sizeInMm.
+ */
+export function sheetAreaInA4(size: string | null | undefined): number | null {
+  const mm = sizeInMm(size);
+  if (!mm) return null;
+  const area = (mm[0] * mm[1]) / A4_MM2;
   // Anything smaller than a business card or larger than A0 is a typo.
   return area >= 0.05 && area <= 16 ? area : null;
+}
+
+/**
+ * How many pieces of one size fit on a sheet of another, edge to edge in a
+ * grid, turned whichever way fits more (a 4x4 on A4: 4; A6 on A4: 4; 4R on A4: 2).
+ * Null when either size cannot be read. Gaps for cutting and the printer's
+ * margins can make it fewer, so this is only ever offered, never assumed.
+ */
+export function piecesThatFit(piece: string | null | undefined, sheet: string | null | undefined): number | null {
+  const p = sizeInMm(piece);
+  const s = sizeInMm(sheet);
+  if (!p || !s) return null;
+  // A hair of tolerance so a size typed in inches still fits exactly when it should.
+  const fit = (a: number, b: number) => Math.floor(a / b + 1e-6);
+  return Math.max(fit(s[0], p[0]) * fit(s[1], p[1]), fit(s[0], p[1]) * fit(s[1], p[0]));
 }
 
 export interface InkBottle {

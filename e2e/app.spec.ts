@@ -843,6 +843,88 @@ test("on a laptop: sidebar, wide lists, dialogs in the middle", async () => {
   await page.setViewportSize({ width: 390, height: 844 });
 });
 
+test("gift tags printed four to an A4: the sheet is shared by its pieces", async () => {
+  // Late in the run, so the earlier counts and screenshots stay as they were.
+  await addMaterial("Glossy paper 260gsm A4", "Paper", "266", "100", "A4");
+
+  await page.goto("/new");
+  await page.getByRole("button", { name: "Enter it by hand" }).click();
+  await page.getByLabel("Product name").fill("Christmas gift tag");
+  const size = page.locator(".field").filter({ has: page.locator(".label", { hasText: /^Size$/ }) });
+  await size.getByRole("button", { name: "Other", exact: true }).click();
+  await size.getByLabel("Other paper size").fill("4x4");
+
+  await page.getByRole("button", { name: "+ Add a printed part" }).click();
+  const tag = page.getByTestId("printed-part").nth(0);
+  await tag.getByRole("button", { name: "Glossy paper 260gsm A4" }).click();
+  // the app sees that a 4x4 fits four to an A4, and offers it
+  const use = tag.getByTestId("paper-use");
+  await expect(use.getByRole("button", { name: "Whole sheets" })).toHaveAttribute("aria-pressed", "true");
+  await expect(use.getByTestId("fit-hint")).toHaveText("4x4 fits 4 to one A4 sheet. Printing them together? Tap “Several on one sheet”.");
+  await use.getByRole("button", { name: "Several on one sheet" }).click();
+  const perSheet = tag.getByTestId("pieces-per-sheet");
+  await expect(perSheet.getByRole("button", { name: "4", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(perSheet).toContainText("The sheet’s paper, ink and printing time are shared by its 4 pieces.");
+  await expect(tag.getByText("Sheets in one piece")).toHaveCount(0);
+
+  await tag.getByTestId("part-printer").getByRole("button", { name: "Photo printer A3" }).click();
+  await tag.getByRole("button", { name: "Full photo" }).click();
+  // printing time is for the whole sheet now
+  await expect(tag.getByText("Printing time for one sheet?")).toBeVisible();
+  await tag.getByTestId("print-time").getByRole("button", { name: "2 min", exact: true }).click();
+  await expect(page.getByText("all answered")).toBeVisible();
+  await page.getByRole("button", { name: "Looks right" }).click();
+
+  // her time is for the whole sheet too, and an order is printed by the sheet
+  await expect(page.getByText("Time to make one sheet of 4")).toBeVisible();
+  await page.getByRole("button", { name: "5 min", exact: true }).click();
+  await expect(page.getByText("1.25 min for each piece", { exact: false })).toBeVisible();
+  await page.getByLabel("Selling price").fill("7");
+  await page.getByRole("button", { name: "50", exact: true }).click();
+  await expect(page.getByTestId("order-sheets-hint")).toHaveText("13 sheets at 4 to a sheet, room for 2 more on the last");
+  await page.getByRole("button", { name: "Show profit" }).click();
+
+  const b = page.getByTestId("breakdown");
+  // ₱266 ÷ 100 = ₱2.66 a sheet, a quarter each
+  await expect(b.getByText("Paper, 1 sheet ÷ 4 pieces × 2.66")).toBeVisible();
+  // ₱389 ÷ 70 ml × 0.8 ml for a full A4 = ₱4.4457 a side, a quarter each = 1.11
+  await expect(b.getByText("Ink, 1 side ÷ 4 pieces × 4.4457 (full photo, A4)")).toBeVisible();
+  await expect(b.getByTestId("materials")).toHaveText("1.78");
+  // 5 min ÷ 4 = 1.25 min at ₱90 an hour
+  await expect(b.getByText("Your time, 5 min for a sheet of 4 at ₱90.00 per hour")).toBeVisible();
+  await expect(b.getByTestId("time")).toHaveText("1.88");
+  // machine wear 1.25 × 0.0495 = 0.06, shop 1.25 × 0.50 = 0.63, printer 0.5 min at 19 W = 0.00
+  await expect(b.getByTestId("machine-wear")).toHaveText(/Machine wear, 1\.25 min × 0\.0495\s*0\.06/);
+  await expect(b.getByTestId("electricity")).toHaveText(/Electricity, Photo printer A3 0\.5 min at 19 W\s*0\.00/);
+  await expect(b.getByTestId("overhead")).toHaveText("0.69");
+  await expect(b.getByTestId("total-cost")).toHaveText("₱4.35");
+  await expect(b.getByTestId("profit")).toHaveText("₱2.65");
+  await expect(b.getByTestId("margin")).toHaveText("37.9% margin");
+  // 50 × 2.65 = 132.50, less 2 tags' worth of blank paper on the 13th sheet (2 × 2.66 ÷ 4 = 1.33)
+  await expect(b.getByTestId("order-profit")).toHaveText("₱131.17");
+  await expect(b.getByTestId("order-sheets")).toHaveText(/13 sheets · 2 spaces left blank\s*−1\.33/);
+
+  await page.getByRole("button", { name: "Save product" }).click();
+  await expect(page).toHaveURL(/\/products\/[^/]+$/);
+  await expect(page.getByTestId("profit")).toHaveText("₱2.65");
+
+  // saved and read back: still four to a sheet
+  await page.getByRole("button", { name: "Edit recipe" }).click();
+  const saved = page.getByTestId("printed-part").nth(0);
+  await expect(saved.getByTestId("paper-use").getByRole("button", { name: "Several on one sheet" })).toHaveAttribute("aria-pressed", "true");
+  await expect(saved.getByTestId("pieces-per-sheet").getByRole("button", { name: "4", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+  // back to whole sheets: the whole sheet lands on one tag again, and the times are per piece
+  await saved.getByTestId("paper-use").getByRole("button", { name: "Whole sheets" }).click();
+  await expect(saved.getByText("Sheets in one piece")).toBeVisible();
+  await expect(saved.getByText("Printing time for one piece")).toBeVisible();
+  await page.getByRole("button", { name: "Looks right" }).click();
+  await expect(page.getByText("Time to make one", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Show profit" }).click();
+  await expect(page.getByTestId("breakdown").getByTestId("materials")).toHaveText("7.11"); // 2.66 + 4.45
+  await expect(page.getByTestId("breakdown").getByTestId("order-sheets")).toHaveCount(0);
+});
+
 test("sign out and back in keeps everything", async () => {
   await page.goto("/settings");
   await page.getByRole("button", { name: "Sign out" }).click();

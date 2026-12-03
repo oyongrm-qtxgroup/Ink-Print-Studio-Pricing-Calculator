@@ -5,8 +5,8 @@ import { rate } from "@/lib/calc";
 import type { ColorMode } from "@/lib/calc";
 import { saveInkRate, saveMachineWatts, saveSettings } from "@/lib/data";
 import type { Draft } from "@/lib/draft";
-import { COVERAGE_HELP, COVERAGE_LABEL, type Coverage } from "@/lib/ink";
-import { defaultPrinterFor, missingFor, newMachinePart, newPart, norm, type Missing } from "@/lib/recipe";
+import { COVERAGE_HELP, COVERAGE_LABEL, piecesThatFit, type Coverage } from "@/lib/ink";
+import { defaultPrinterFor, missingFor, newMachinePart, newPart, norm, piecesPerSheetOf, sheetYield, type Missing } from "@/lib/recipe";
 import {
   CATEGORY_LABEL,
   MACHINE_KIND_LABEL,
@@ -26,6 +26,7 @@ import { AmountInput, Chip, ErrorText, Sheet, Stepper, Swatch, Tile } from "./ui
 
 export const PRODUCT_TYPES = ["Calendar", "Sticker sheet", "Invitation set", "Greeting card", "Planner", "Notebook", "Photo print", "Other"];
 const SHEET_CHIPS = [1, 2, 4, 6, 12, 24];
+const PER_SHEET_CHIPS = [2, 4, 6, 8, 9, 10, 12, 16, 24];
 const MINUTE_CHIPS = [1, 2, 5, 10, 15];
 const COVERAGES: Coverage[] = ["light", "half", "full"];
 
@@ -69,6 +70,9 @@ export function PartsStep({
   const printers = printersOf(library);
   const otherMachines = otherMachinesOf(library);
   const missingOf = (i: number, t: Missing["type"]) => gaps.some((g) => g.type === t && "part" in g && g.part === i);
+  // Made several to a sheet: the other machines' minutes are for one whole sheet.
+  const perSheet = sheetYield(p);
+  const machineUnit = perSheet > 1 ? `one sheet of ${perSheet}` : "one piece";
   const idx = (part: Part) => p.parts.findIndex((x) => x.key === part.key);
 
   const setPart = (key: string, patch: Partial<Part>, cleared: AiField[] = []) =>
@@ -181,6 +185,10 @@ export function PartsStep({
       {printed.map((part) => {
         const i = idx(part);
         const opts = paperOptions(part);
+        const per = piecesPerSheetOf(part);
+        const paper = papers.find((m) => m.id === part.material_id);
+        const fits = piecesThatFit(p.size, paper?.paper_size);
+        const fitNote = fits != null && fits > 1 && paper?.paper_size ? `${p.size} fits ${fits} to one ${paper.paper_size} sheet` : null;
         const paperChips = (
           <div className="chips">
             {opts.map((m) => (
@@ -216,6 +224,50 @@ export function PartsStep({
                 </Chip>
               ))}
             </div>
+          </div>
+        );
+        const paperUse = (
+          <div className="field" data-testid="paper-use">
+            <span className="label">Paper for one piece</span>
+            <div className="chips">
+              <Chip on={per === 1} onClick={() => setPart(part.key, { pieces_per_sheet: 1 })}>
+                Whole sheets
+              </Chip>
+              <Chip
+                on={per > 1}
+                onClick={() => per === 1 && setPart(part.key, { pieces_per_sheet: fits != null && fits > 1 ? fits : 2, sheets: 1 }, ["sheets"])}
+              >
+                Several on one sheet
+              </Chip>
+            </div>
+            {per === 1 && fitNote && (
+              <span className="help" data-testid="fit-hint">
+                {fitNote}. Printing them together? Tap “Several on one sheet”.
+              </span>
+            )}
+          </div>
+        );
+        const perSheetChips = [...new Set([...(fits != null && fits > 1 ? [fits] : []), ...PER_SHEET_CHIPS])].sort((a, b) => a - b);
+        const perSheetField = (
+          <div className="field" data-testid="pieces-per-sheet">
+            <span className="label">Pieces from one sheet</span>
+            <Stepper
+              label="pieces from one sheet"
+              unit="pieces"
+              value={per}
+              min={2}
+              onChange={(v) => setPart(part.key, { pieces_per_sheet: Math.min(v, 500) })}
+            />
+            <div className="chips">
+              {perSheetChips.map((n) => (
+                <Chip key={n} on={per === n} onClick={() => setPart(part.key, { pieces_per_sheet: n })}>
+                  {n}
+                </Chip>
+              ))}
+            </div>
+            <span className="help">
+              {fitNote ? `${fitNote}, edge to edge. ` : ""}The sheet’s paper, ink and printing time are shared by its {per} pieces.
+            </span>
           </div>
         );
         const sidesChips = (
@@ -299,16 +351,20 @@ export function PartsStep({
                 {paperChips}
               </div>
             )}
+            {paperUse}
+            {per > 1 && perSheetField}
             {missingOf(i, "part_sheets") ? (
               <div className="ask">
                 <span className="label">How many sheets?</span>
                 {sheetsField}
               </div>
             ) : (
-              <div className="field">
-                <span className="label">Sheets in one piece</span>
-                {sheetsField}
-              </div>
+              per === 1 && (
+                <div className="field">
+                  <span className="label">Sheets in one piece</span>
+                  {sheetsField}
+                </div>
+              )
             )}
             <div className="field">
               <span className="label">Spoiled sheets (paper only)</span>
@@ -334,7 +390,10 @@ export function PartsStep({
               </div>
             )}
             <div className={askTime ? "ask" : "field"} data-testid="print-time">
-              <span className="label">{askTime ? "Printing time for one piece?" : "Printing time for one piece"}</span>
+              <span className="label">
+                {per > 1 ? "Printing time for one sheet" : "Printing time for one piece"}
+                {askTime ? "?" : ""}
+              </span>
               <Stepper
                 label={`${part.label || "Printed part"} printing minutes`}
                 unit="min"
@@ -350,7 +409,9 @@ export function PartsStep({
                 ))}
               </div>
               <span className="help">
-                How long the printer runs for this part of one piece, for its electricity
+                {per > 1
+                  ? `How long the printer runs for one whole sheet of ${per}, for its electricity`
+                  : "How long the printer runs for this part of one piece, for its electricity"}
                 {printer?.watts != null ? ` · ${printer.name}, ${printer.watts} W` : ""}
               </span>
             </div>
@@ -465,7 +526,7 @@ export function PartsStep({
           <span className="part-title">Other machines used</span>
         </div>
         <p className="help">
-          Tap each laminator, cutter, heat press or other machine this product runs on, then how many minutes it runs for one piece. Its
+          Tap each laminator, cutter, heat press or other machine this product runs on, then how many minutes it runs for {machineUnit}. Its
           electricity is worked out from its power and your rate. Printers are chosen on each printed part above.
         </p>
         <div className="chips">
@@ -502,7 +563,8 @@ export function PartsStep({
           return (
             <div key={mp.key} className={missingOf(i, "part_minutes") ? "ask" : "field"} data-testid="machine-part">
               <span className="label">
-                {m.name} · {missingOf(i, "part_minutes") ? "minutes for one piece?" : "minutes for one piece"}
+                {m.name} · minutes for {machineUnit}
+                {missingOf(i, "part_minutes") ? "?" : ""}
               </span>
               <Stepper
                 label={`${m.name} minutes`}
