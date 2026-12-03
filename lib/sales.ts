@@ -189,7 +189,7 @@ export function productSales(orders: Order[]): ProductSales[] {
   const totalPieces = [...by.values()].reduce((a, g) => a + g.items.reduce((b, i) => b + i.quantity, 0), 0);
   return [...by.entries()]
     .map(([key, g]) => {
-      const t = summarize([{ id: key, ordered_on: g.latest, customer: null, items: g.items }]);
+      const t = summarize([{ id: key, ordered_on: g.latest, customer: null, paid: true, items: g.items }]);
       return {
         key,
         productId: g.productId,
@@ -210,6 +210,12 @@ export function monthOverMonth(orders: Order[], today: string): { current: numbe
   const current = monthPoint(now, orders).revenue;
   const previous = monthPoint(addMonths(now, -1), orders).revenue;
   return { current, previous, change: sumMoney([current, -previous]) };
+}
+
+/** Orders the customer has not paid yet, newest first, and what they come to. */
+export function unpaid(orders: Order[]): { orders: Order[]; amount: number } {
+  const list = sortOrders(orders.filter((o) => !o.paid));
+  return { orders: list, amount: sumMoney(list.map((o) => orderTotals(o).revenue)) };
 }
 
 /** Newest first: by order date, then by when it was logged. */

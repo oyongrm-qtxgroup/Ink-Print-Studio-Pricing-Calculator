@@ -6,7 +6,7 @@ import { costProduct, newKey } from "@/lib/recipe";
 import { lineCost, lineRevenue, localToday } from "@/lib/sales";
 import type { Order, Product } from "@/lib/types";
 import { useApp } from "./AppProvider";
-import { AmountInput, ErrorText, Sheet } from "./ui";
+import { AmountInput, Chip, ErrorText, Sheet } from "./ui";
 
 /** A product line while the order is being entered: the price may still be blank. */
 interface Line {
@@ -39,6 +39,8 @@ export function OrderSheet({
   const ids = useId();
   const [date, setDate] = useState(order?.ordered_on ?? localToday());
   const [customer, setCustomer] = useState(order?.customer ?? "");
+  // A new order starts as not paid yet, so one nobody marked still shows as owed.
+  const [paid, setPaid] = useState(order?.paid ?? false);
   const [lines, setLines] = useState<Line[]>(() =>
     order ? order.items.map((i) => ({ ...i })) : startWith ? [lineFor(startWith)] : [],
   );
@@ -78,6 +80,7 @@ export function OrderSheet({
         id: order?.id ?? newKey(),
         ordered_on: date,
         customer: customer.trim() || null,
+        paid,
         items: lines.map((l) => ({
           key: l.key,
           product_id: l.product_id,
@@ -228,6 +231,18 @@ export function OrderSheet({
           )}
         </div>
       )}
+
+      <div className="field" data-testid="payment">
+        <span className="label">Payment</span>
+        <div className="chips" role="group" aria-label="Payment">
+          <Chip on={!paid} onClick={() => setPaid(false)}>
+            Not paid yet
+          </Chip>
+          <Chip on={paid} onClick={() => setPaid(true)}>
+            Paid
+          </Chip>
+        </div>
+      </div>
 
       <ErrorText>{error}</ErrorText>
       <button type="button" className="btn" disabled={!ready || busy} onClick={save}>

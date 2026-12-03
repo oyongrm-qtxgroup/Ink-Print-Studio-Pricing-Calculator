@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useReady } from "@/components/AppProvider";
 import { OrderSheet } from "@/components/OrderSheet";
 import { SalesChart } from "@/components/SalesChart";
-import { Screen, Spinner, Tabs, Tile, TopBar } from "@/components/ui";
+import { Chip, Screen, Spinner, Tabs, Tile, TopBar } from "@/components/ui";
 import { peso, percent } from "@/lib/calc";
 import {
   bestMonths,
@@ -20,6 +20,7 @@ import {
   productSales,
   sortOrders,
   summarize,
+  unpaid,
   addMonths,
   monthKey,
   type Period,
@@ -41,6 +42,8 @@ function Sales() {
   const [period, setPeriod] = useState<Period>("year");
   const [sheet, setSheet] = useState<{ order?: Order } | null>(null);
   const [showAll, setShowAll] = useState(false);
+  /** Show every order not paid yet, from any month, instead of the period's orders. */
+  const [unpaidOnly, setUnpaidOnly] = useState(false);
   const today = localToday();
 
   if (orders === null) {
@@ -76,7 +79,14 @@ function Sales() {
   const mom = monthOverMonth(all, today);
   const popular = productSales(scoped).slice(0, 5);
   const topPieces = popular[0]?.pieces ?? 0;
-  const shown = showAll ? scoped : scoped.slice(0, 10);
+  const owed = unpaid(all);
+  const onlyUnpaid = unpaidOnly && owed.orders.length > 0;
+  const listed = onlyUnpaid ? owed.orders : scoped;
+  const shown = showAll ? listed : listed.slice(0, 10);
+  const showUnpaid = () => {
+    setUnpaidOnly(true);
+    document.getElementById("orders")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   const lastMonthName = monthLabel(addMonths(monthKey(today), -1), true).split(" ")[0];
 
   return (
@@ -103,6 +113,16 @@ function Sales() {
           </div>
         ) : (
           <>
+            {owed.orders.length > 0 && (
+              <div className="notice warn" role="status" data-testid="unpaid-note">
+                <span>
+                  <b>{peso(owed.amount)} not paid yet</b>, from {plural(owed.orders.length, "order", "orders")}.
+                </span>
+                <button type="button" className="link-btn" style={{ alignSelf: "flex-start" }} onClick={showUnpaid}>
+                  Show {owed.orders.length === 1 ? "it" : "them"}
+                </button>
+              </div>
+            )}
             <div className="dash-row chart-row">
             <section className="stack" style={{ gap: 8 }} aria-labelledby="by-month">
               <h2 className="section-title" id="by-month">
@@ -228,7 +248,18 @@ function Sales() {
               <h2 className="section-title" id="orders">
                 Orders
               </h2>
-              {scoped.length === 0 ? (
+              {owed.orders.length > 0 && (
+                <div className="chips" role="group" aria-label="Which orders" style={{ padding: "6px 0" }}>
+                  <Chip on={!onlyUnpaid} onClick={() => setUnpaidOnly(false)}>
+                    {PERIOD_LABEL[period]}
+                  </Chip>
+                  <Chip on={onlyUnpaid} onClick={() => setUnpaidOnly(true)}>
+                    Not paid · {owed.orders.length}
+                  </Chip>
+                </div>
+              )}
+              {onlyUnpaid && <p className="help">Every order not paid yet, from any month.</p>}
+              {listed.length === 0 ? (
                 <p className="help" style={{ paddingTop: 6 }}>
                   No orders in this period.
                 </p>
@@ -241,6 +272,11 @@ function Sales() {
                         <Tile kind="shop" icon="receipt" />
                         <div>
                           <span className="nm">{o.customer || "No name"}</span>
+                          {!o.paid && (
+                            <span className="pill warn" style={{ margin: "3px 0 2px" }}>
+                              Not paid
+                            </span>
+                          )}
                           <small>{dayLabel(o.ordered_on)}</small>
                           <small>{itemsSummary(o)}</small>
                         </div>
@@ -252,9 +288,9 @@ function Sales() {
                   })}
                 </div>
               )}
-              {scoped.length > shown.length && (
+              {listed.length > shown.length && (
                 <button type="button" className="btn ghost small" style={{ marginTop: 10 }} onClick={() => setShowAll(true)}>
-                  Show all {scoped.length} orders
+                  Show all {listed.length} orders
                 </button>
               )}
             </section>

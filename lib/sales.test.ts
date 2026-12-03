@@ -17,6 +17,7 @@ import {
   productSales,
   sortOrders,
   summarize,
+  unpaid,
 } from "./sales";
 import type { Order, OrderItem } from "./types";
 
@@ -33,15 +34,15 @@ const TODAY = "2026-12-01";
 
 const orders: Order[] = [
   // this month: 20 calendars at full price and 5 sticker sheets
-  { id: "o1", ordered_on: "2026-12-01", customer: "Ana", items: [item("cal", "Wall calendar A3", 20, 350, 207.52), item("stk", "Sticker sheet A4", 5, 60, 25.1)] },
+  { id: "o1", ordered_on: "2026-12-01", customer: "Ana", paid: true, items: [item("cal", "Wall calendar A3", 20, 350, 207.52), item("stk", "Sticker sheet A4", 5, 60, 25.1)] },
   // last month: 10 calendars at a discount
-  { id: "o2", ordered_on: "2026-11-15", customer: null, items: [item("cal", "Wall calendar A3", 10, 330, 207.52)] },
+  { id: "o2", ordered_on: "2026-11-15", customer: null, paid: false, items: [item("cal", "Wall calendar A3", 10, 330, 207.52)] },
   // March: 40 sticker sheets, logged before the stickers could be costed
-  { id: "o3", ordered_on: "2026-03-02", customer: "Ben", items: [item("stk", "Sticker sheet A4", 40, 55, null)] },
+  { id: "o3", ordered_on: "2026-03-02", customer: "Ben", paid: false, items: [item("stk", "Sticker sheet A4", 40, 55, null)] },
   // 12 months ago: outside the last 12 months
-  { id: "o4", ordered_on: "2025-12-05", customer: null, items: [item("card", "Laminated photo card A3", 3, 120, 28.32)] },
+  { id: "o4", ordered_on: "2025-12-05", customer: null, paid: true, items: [item("card", "Laminated photo card A3", 3, 120, 28.32)] },
   // January: a product since deleted, kept under its name
-  { id: "o5", ordered_on: "2026-01-10", customer: null, items: [item(null, "Bookmark set", 2, 120, 28.32)] },
+  { id: "o5", ordered_on: "2026-01-10", customer: null, paid: true, items: [item(null, "Bookmark set", 2, 120, 28.32)] },
 ];
 
 describe("lines and orders", () => {
@@ -135,8 +136,8 @@ describe("most popular products", () => {
 
   it("a renamed product is shown under its latest name", () => {
     const renamed: Order[] = [
-      { id: "a", ordered_on: "2026-01-01", customer: null, items: [item("cal", "Calendar", 1, 300, 200)] },
-      { id: "b", ordered_on: "2026-02-01", customer: null, items: [item("cal", "Wall calendar A3", 1, 300, 200)] },
+      { id: "a", ordered_on: "2026-01-01", customer: null, paid: true, items: [item("cal", "Calendar", 1, 300, 200)] },
+      { id: "b", ordered_on: "2026-02-01", customer: null, paid: true, items: [item("cal", "Wall calendar A3", 1, 300, 200)] },
     ];
     expect(productSales(renamed).map((x) => [x.name, x.pieces])).toEqual([["Wall calendar A3", 2]]);
   });
@@ -154,6 +155,25 @@ describe("the order list", () => {
 
   it("names what was in each order", () => {
     expect(itemsSummary(orders[0])).toBe("Wall calendar A3 × 20, Sticker sheet A4 × 5");
+  });
+});
+
+describe("orders not paid yet", () => {
+  it("lists every unpaid order, from any month, newest first, with what they come to", () => {
+    const owed = unpaid(orders);
+    expect(owed.orders.map((o) => o.id)).toEqual(["o2", "o3"]);
+    // 10 × 330 + 40 × 55: sales count whether or not their cost is known
+    expect(owed.amount).toBe(5500);
+  });
+
+  it("nothing owed when every order is paid", () => {
+    expect(unpaid(orders.map((o) => ({ ...o, paid: true })))).toEqual({ orders: [], amount: 0 });
+    expect(unpaid([])).toEqual({ orders: [], amount: 0 });
+  });
+
+  it("being unpaid changes no sales or profit figure", () => {
+    const allPaid = orders.map((o) => ({ ...o, paid: true }));
+    expect(summarize(orders)).toEqual(summarize(allPaid));
   });
 });
 

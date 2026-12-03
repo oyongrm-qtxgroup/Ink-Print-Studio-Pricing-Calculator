@@ -160,6 +160,8 @@ export interface Order {
   /** The day it was ordered, YYYY-MM-DD. */
   ordered_on: string;
   customer: string | null;
+  /** Whether the customer has paid. Orders logged before this was asked count as paid. */
+  paid: boolean;
   items: OrderItem[];
   created_at?: string;
 }

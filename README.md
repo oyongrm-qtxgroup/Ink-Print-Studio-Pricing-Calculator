@@ -65,6 +65,13 @@ months, and, for this month, the last 12 months or all time: sales, profit,
 orders, pieces sold, the most popular products and the orders themselves. Tap an
 order to change or delete it.
 
+**Paid or not paid yet.** Each order says whether the customer has paid. A new
+order starts as **Not paid yet**; tap **Paid** when it is (or open the order
+later, tap **Paid** and save). While anything is owed, the Sales tab says how
+much and from how many orders; **Show them** lists every unpaid order from any
+month, each tagged **Not paid**. Payment changes no sales or profit figure.
+Orders logged before this was added count as paid.
+
 Each order keeps what each product cost on the day it was logged, so a later
 price change never rewrites past profit. A product that still needs answers is
 counted in sales but left out of profit until the order is saved again.

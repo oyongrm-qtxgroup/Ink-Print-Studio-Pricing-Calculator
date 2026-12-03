@@ -757,6 +757,64 @@ test("orders: log them, see sales by month and best sellers, change and delete t
   await expect(page.getByTestId("uncosted-note")).toHaveCount(0);
 });
 
+test("orders: paid or not paid yet", async () => {
+  await page.goto("/sales");
+  // a new order starts as not paid yet, so both orders above are still owed
+  const note = page.getByTestId("unpaid-note");
+  await expect(note).toHaveText(/₱10,670\.00 not paid yet, from 2 orders\./);
+  const list = page.getByTestId("order-list");
+  await expect(list.getByText("Not paid", { exact: true })).toHaveCount(2);
+  // being owed changes no sales or profit figure
+  await page.getByRole("group", { name: "Period" }).getByRole("button", { name: "All time" }).click();
+  await expect(page.getByTestId("kpi-sales")).toHaveText("₱10,670.00");
+
+  // the new-order sheet starts on not paid yet
+  await page.getByRole("button", { name: "+ Log an order" }).click();
+  let sheet = page.getByRole("dialog", { name: "Log an order" });
+  await expect(sheet.getByRole("group", { name: "Payment" }).getByRole("button", { name: "Not paid yet" })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+
+  // "Show them" lists every order not paid yet, whatever the period
+  await page.getByRole("group", { name: "Period" }).getByRole("button", { name: "This month" }).click();
+  await note.getByRole("button", { name: "Show them" }).click();
+  const which = page.getByRole("group", { name: "Which orders" });
+  await expect(which.getByRole("button", { name: "Not paid · 2" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Every order not paid yet, from any month.")).toBeVisible();
+  await expect(list.getByRole("button")).toHaveCount(2);
+
+  // Ana pays
+  await list.getByRole("button", { name: /Ana Santos/ }).click();
+  sheet = page.getByRole("dialog", { name: "Edit order" });
+  const payment = sheet.getByRole("group", { name: "Payment" });
+  await expect(payment.getByRole("button", { name: "Not paid yet" })).toHaveAttribute("aria-pressed", "true");
+  await payment.getByRole("button", { name: "Paid", exact: true }).click();
+  await sheet.getByRole("button", { name: "Save changes" }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(note).toHaveText(/₱600\.00 not paid yet, from 1 order\./);
+  await expect(which.getByRole("button", { name: "Not paid · 1" })).toHaveAttribute("aria-pressed", "true");
+  await expect(list.getByRole("button")).toHaveCount(1);
+
+  // the last one pays: nothing is owed, and the list goes back to the period
+  await list.getByRole("button", { name: /Laminated photo card A3 × 5/ }).click();
+  sheet = page.getByRole("dialog", { name: "Edit order" });
+  await sheet.getByRole("group", { name: "Payment" }).getByRole("button", { name: "Paid", exact: true }).click();
+  await sheet.getByRole("button", { name: "Save changes" }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(note).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Which orders" })).toHaveCount(0);
+  await expect(list.getByText("Not paid", { exact: true })).toHaveCount(0);
+  await expect(list.getByRole("button")).toHaveCount(2);
+
+  // saved, not just shown
+  await page.reload();
+  await expect(page.getByTestId("kpi-sales")).toBeVisible();
+  await expect(page.getByTestId("unpaid-note")).toHaveCount(0);
+  await page.getByTestId("order-list").getByRole("button", { name: /Ana Santos/ }).click();
+  await expect(page.getByRole("dialog", { name: "Edit order" }).getByRole("group", { name: "Payment" }).getByRole("button", { name: "Paid", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+});
+
 test("the main screens look as approved", async () => {
   // Baselines are recorded on Linux; fonts render differently elsewhere.
   test.skip(process.platform !== "linux", "screenshot baselines are recorded on Linux");
