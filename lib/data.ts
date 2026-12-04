@@ -49,6 +49,8 @@ export async function loadLibrary(sb: SupabaseClient): Promise<Library> {
           electricity_rate: n(s.electricity_rate),
           ink_ml_full: n(s.ink_ml_full) ?? 0.8,
           ai_monthly_limit: n(s.ai_monthly_limit),
+          // Left missing until the design fee's database update, so the app can tell.
+          ...("design_fee" in s ? { design_fee: n(s.design_fee), design_free_from: n(s.design_free_from) } : {}),
         }
       : null,
     materials: priced,
@@ -329,6 +331,8 @@ interface OrderRow {
   paid?: boolean | null;
   /** Missing until the order_down_payment migration is applied. */
   down_payment?: number | string | null;
+  /** Missing until the design_fee migration is applied. */
+  design_fee?: number | string | null;
   created_at: string;
   order_items: OrderItemRow[];
 }
@@ -345,6 +349,7 @@ export async function loadOrders(sb: SupabaseClient): Promise<Order[]> {
     customer: r.customer,
     paid: r.paid ?? true,
     down_payment: r.paid === false ? n(r.down_payment) : null,
+    design_fee: n(r.design_fee),
     created_at: r.created_at,
     items: [...(r.order_items ?? [])]
       .sort((a, b) => a.position - b.position)
@@ -369,6 +374,7 @@ export async function saveOrder(sb: SupabaseClient, o: Order): Promise<void> {
         customer: o.customer?.trim() || null,
         paid: o.paid,
         down_payment: o.paid ? null : o.down_payment,
+        design_fee: o.design_fee != null && o.design_fee > 0 ? o.design_fee : null,
         items: o.items.map((i) => ({
           product_id: i.product_id,
           product_name: i.product_name.trim(),

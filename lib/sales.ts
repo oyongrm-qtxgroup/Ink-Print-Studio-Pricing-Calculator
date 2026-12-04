@@ -4,7 +4,9 @@
 // Money follows lib/calc.ts: each line is rounded to the centavo and totals
 // are sums of the rounded lines. Profit uses the cost per piece saved with
 // each item on the day it was logged; items whose cost was not known yet are
-// left out of profit (and counted, so the screen can say so).
+// left out of profit (and counted, so the screen can say so). An order's design
+// fee counts in its sales and, all of it, in its profit (her design time is not
+// a cost); it is not a product, so it adds no pieces and is in no product's sales.
 import { round2, sumMoney } from "./calc";
 import type { Order, OrderItem } from "./types";
 
@@ -93,17 +95,26 @@ export interface Totals {
   pieces: number;
   /** Pieces left out of profit because their cost was not known when logged. */
   uncostedPieces: number;
-  /** profit ÷ the revenue of the costed pieces; null when nothing is costed. */
+  /** profit ÷ the revenue of the costed pieces and design fees; null when nothing is costed. */
   margin: number | null;
+  /** Design fees, included in revenue and profit above. */
+  designFees: number;
+  /** Orders with a design fee. */
+  designOrders: number;
 }
 
 export function orderTotals(o: Order): Totals {
   return summarize([o]);
 }
 
-/** What one order comes to. */
-function orderRevenue(o: Order): number {
-  return sumMoney(o.items.map(lineRevenue));
+/** What an order's design costs the customer: nothing when it has no design fee. */
+export function designFeeOf(o: Pick<Order, "design_fee">): number {
+  return o.design_fee != null && o.design_fee > 0 ? round2(o.design_fee) : 0;
+}
+
+/** What one order comes to: its products, plus its design fee. */
+export function orderRevenue(o: Pick<Order, "items" | "design_fee">): number {
+  return sumMoney([...o.items.map(lineRevenue), designFeeOf(o)]);
 }
 
 /** What has been paid on an order: all of it once paid, else its down payment (never more than the order). */
@@ -118,6 +129,7 @@ export function summarize(orders: Order[]): Totals {
   const collected: number[] = [];
   const costedRevenue: number[] = [];
   const cost: number[] = [];
+  const design: number[] = [];
   let pieces = 0;
   let uncostedPieces = 0;
   let owedOrders = 0;
@@ -125,6 +137,13 @@ export function summarize(orders: Order[]): Totals {
     const paidOn = collectedOn(o);
     collected.push(paidOn);
     if (paidOn < orderRevenue(o)) owedOrders++;
+    const fee = designFeeOf(o);
+    if (fee > 0) {
+      // All profit: it costs nothing that is counted.
+      design.push(fee);
+      revenue.push(fee);
+      costedRevenue.push(fee);
+    }
     for (const i of o.items) {
       const r = lineRevenue(i);
       const c = lineCost(i);
@@ -151,6 +170,8 @@ export function summarize(orders: Order[]): Totals {
     pieces,
     uncostedPieces,
     margin: costedTotal > 0 ? profit / costedTotal : null,
+    designFees: sumMoney(design),
+    designOrders: design.length,
   };
 }
 
@@ -232,7 +253,7 @@ export function productSales(orders: Order[]): ProductSales[] {
   const totalPieces = [...by.values()].reduce((a, g) => a + g.items.reduce((b, i) => b + i.quantity, 0), 0);
   return [...by.entries()]
     .map(([key, g]) => {
-      const t = summarize([{ id: key, ordered_on: g.latest, customer: null, paid: true, down_payment: null, items: g.items }]);
+      const t = summarize([{ id: key, ordered_on: g.latest, customer: null, paid: true, down_payment: null, design_fee: null, items: g.items }]);
       return {
         key,
         productId: g.productId,
@@ -284,9 +305,11 @@ export function sortOrders(orders: Order[]): Order[] {
   return [...orders].sort((a, b) => b.ordered_on.localeCompare(a.ordered_on) || (b.created_at ?? "").localeCompare(a.created_at ?? ""));
 }
 
-/** "Wall calendar A3 × 20, Sticker sheet × 5" */
-export function itemsSummary(o: Pick<Order, "items">): string {
-  return o.items.map((i) => `${i.product_name} × ${i.quantity}`).join(", ");
+/** "Wall calendar A3 × 20, Sticker sheet × 5", then "+ design" for a design fee, or "Design only". */
+export function itemsSummary(o: Pick<Order, "items" | "design_fee">): string {
+  const products = o.items.map((i) => `${i.product_name} × ${i.quantity}`).join(", ");
+  if (designFeeOf(o) === 0) return products;
+  return products ? `${products} + design` : "Design only";
 }
 
 /** "2026-03-14" → "14 March 2026" */

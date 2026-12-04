@@ -28,6 +28,14 @@ export interface Settings {
   setup_done: boolean;
   /** Her monthly AI spending limit, in US dollars. Missing before the Season Studio's database update. */
   ai_monthly_limit?: number | null;
+  /**
+   * The design fee for an order of fewer pieces than design_free_from.
+   * Null when the app should never add one by itself. Missing (undefined) before
+   * the design fee's database update: the app then offers no design fee at all.
+   */
+  design_fee?: number | null;
+  /** From this many pieces in the order, design is free. Null when every order pays it. */
+  design_free_from?: number | null;
 }
 
 export interface Material {
@@ -191,6 +199,12 @@ export interface Order {
    * paid, and once the order is paid.
    */
   down_payment: number | null;
+  /**
+   * What the customer pays for laying out or designing the order, once for the
+   * whole order, on top of its products. All profit. Null when there is none.
+   * An order can be design only: no products, just this.
+   */
+  design_fee: number | null;
   items: OrderItem[];
   created_at?: string;
 }

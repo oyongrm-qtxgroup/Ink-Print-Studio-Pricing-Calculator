@@ -92,6 +92,24 @@ still owed, profit, orders, pieces sold and the most popular products. The **Ord
 newest first, for this month, the last 12 months or all time. Tap an order to
 change or delete it.
 
+**Design fees.** Laying out or designing an order is charged once for the
+whole order, not per piece. Her rule is in **Settings**: a **Design fee**
+(₱125) and **Design is free from** (10 pieces). On a new order the app adds up
+the pieces of every product in it. Under 10, the ₱125 is added by itself; from
+10, the design is free. A line under **Design / layout** says which and why.
+She can always tap **No design fee** (say, a reorder of a
+design she already has) or **Design fee**, and change the amount for a bigger
+job; once she taps, the app leaves her choice alone. An order logged before
+design fees keeps none unless she adds one. A layout with no printing is an
+order of its own: tap **Design fee** with no products, and it is saved as
+**Design only**. The fee is all profit (her design time is not counted as a
+cost). It counts in sales, collected, still owed and profit, and a down payment
+can cover it, but it adds no pieces and is not a product in the most popular
+list. The Orders tab marks such orders **+ design**, and the Sales tab shows
+**Design fees** for the period when there are any. Leave the fee empty in
+Settings to add it only by hand, or leave the pieces empty to add it to every
+order.
+
 **Paid, partly paid or not paid yet.** Each order says whether the customer has
 paid. A new order starts as **Not paid yet**. For a down payment, tap **Partly
 paid** and type what has been paid so far; the sheet shows what is left to pay.
@@ -184,6 +202,10 @@ profit    = selling price − materials − time − overhead
 margin    = profit ÷ selling price       (30% and up good, 15–30 warning, under 15 bad)
 you keep  = profit + time                (the labor is your own time)
 order     = pieces × profit − blank paper − delivery   (fuel only when you deliver by motorcycle)
+logged order = Σ pieces × price per piece + design fee
+design fee   = the fee in Settings when the order has fewer pieces (all its products added up)
+               than Settings says, else none; she can switch it on or off and change it on
+               any order. All of it is profit
 blank paper = for each printed part with several pieces per sheet:
               spaces left on the last sheet ÷ pieces per sheet × paper for one sheet
               (30 tags at 4 to a sheet: 8 sheets, 2 spaces, half a sheet of paper)
@@ -292,6 +314,7 @@ npm run build
 npm run e2e         # browser tests at 390 px (needs a fresh Supabase project)
 npx playwright test e2e/ideas.spec.ts   # Season Studio, database and AI faked
 npx playwright test e2e/materials.spec.ts   # material kinds and prices to add, database faked
+npx playwright test e2e/design-fee.spec.ts  # design fees on orders, Sales and Settings, database faked
 ```
 
 `e2e/ideas.spec.ts` fakes Supabase and the AI routes in the browser, on a
@@ -330,6 +353,15 @@ screen again.
 Migrations live in `supabase/migrations`. `scripts/sb-query.mjs` applies SQL
 through the Supabase Management API (in a cloud session, run it with
 `NODE_USE_ENV_PROXY=1` so Node goes through the session's proxy).
+
+Design fees come from `20261204150000_design_fee.sql`: `orders.design_fee`,
+her rule in `settings.design_fee` and `settings.design_free_from` (₱125 and 10
+pieces to start, filled in on her existing settings), and a `save_order` that
+takes a design fee and accepts an order with no products when it has one. An app
+still cached on a phone, which sends no design fee, keeps the fee an order
+already has. Until the update is applied, the app shows nothing about design
+fees and sends none, so the two can go live in either order. The rule is in
+`lib/design.ts`; the fee's place in sales is in `lib/sales.ts`.
 
 Material kinds and materials waiting for a price come from
 `20261204010000_material_kinds.sql`: it widens the kinds and lets pack price and

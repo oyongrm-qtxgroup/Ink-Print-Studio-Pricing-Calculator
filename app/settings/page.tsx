@@ -32,11 +32,21 @@ function SettingsForm() {
   const [fuel, setFuel] = useState(s.delivery_fuel);
   const [kwhRate, setKwhRate] = useState(s.electricity_rate);
   const [inkMl, setInkMl] = useState<number | null>(s.ink_ml_full);
+  // Missing until the design fee's database update: then the fields are not shown.
+  const designReady = s.design_fee !== undefined;
+  const [designFee, setDesignFee] = useState<number | null>(s.design_fee ?? null);
+  const [freeFrom, setFreeFrom] = useState<number | null>(s.design_free_from ?? null);
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const valid = hour != null && overhead != null && hours != null && hours > 0 && (inkMl == null || (inkMl > 0 && inkMl <= 20));
+  const valid =
+    hour != null &&
+    overhead != null &&
+    hours != null &&
+    hours > 0 &&
+    (inkMl == null || (inkMl > 0 && inkMl <= 20)) &&
+    (freeFrom == null || (freeFrom >= 1 && freeFrom <= 100000));
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -53,6 +63,7 @@ function SettingsForm() {
         delivery_fuel: fuel,
         electricity_rate: kwhRate,
         ink_ml_full: inkMl ?? DEFAULT_ML_FULL_A4,
+        ...(designReady ? { design_fee: designFee, design_free_from: freeFrom } : {}),
       });
       await reload();
       setMsg("Saved. Every product now uses these numbers.");
@@ -105,6 +116,20 @@ function SettingsForm() {
             name="delivery-fuel"
           />
           <p className="help">Taken off an order&apos;s profit only when you deliver it yourselves.</p>
+          {designReady && (
+            <div className="field-pair" data-testid="design-rule">
+              <AmountInput label="Design fee" prefix="₱" suffix="an order" value={designFee} onChange={setDesignFee} name="design-fee" />
+              <AmountInput label="Design is free from" suffix="pieces" integer value={freeFrom} onChange={setFreeFrom} name="design-free-from" />
+              <p className="help">
+                {designFee
+                  ? freeFrom
+                    ? `A new order of fewer than ${freeFrom} pieces gets the ${peso(designFee)} fee by itself. `
+                    : `Every new order gets the ${peso(designFee)} fee by itself. `
+                  : "No fee is added by itself; add one on an order when it needs it. "}
+                You can switch it on or off, or change it, on any order. It is all profit.
+              </p>
+            </div>
+          )}
           <ErrorText>{error}</ErrorText>
           {msg && (
             <p className="notice good" role="status">

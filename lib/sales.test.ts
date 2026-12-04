@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   addMonths,
+  designFeeOf,
+  orderRevenue,
   axisMoney,
   bestMonths,
   dayLabel,
@@ -38,15 +40,15 @@ const TODAY = "2026-12-01";
 
 const orders: Order[] = [
   // this month: 20 calendars at full price and 5 sticker sheets
-  { id: "o1", ordered_on: "2026-12-01", customer: "Ana", paid: true, down_payment: null, items: [item("cal", "Wall calendar A3", 20, 350, 207.52), item("stk", "Sticker sheet A4", 5, 60, 25.1)] },
+  { id: "o1", ordered_on: "2026-12-01", customer: "Ana", paid: true, down_payment: null, design_fee: null, items: [item("cal", "Wall calendar A3", 20, 350, 207.52), item("stk", "Sticker sheet A4", 5, 60, 25.1)] },
   // last month: 10 calendars at a discount
-  { id: "o2", ordered_on: "2026-11-15", customer: null, paid: false, down_payment: null, items: [item("cal", "Wall calendar A3", 10, 330, 207.52)] },
+  { id: "o2", ordered_on: "2026-11-15", customer: null, paid: false, down_payment: null, design_fee: null, items: [item("cal", "Wall calendar A3", 10, 330, 207.52)] },
   // March: 40 sticker sheets, logged before the stickers could be costed
-  { id: "o3", ordered_on: "2026-03-02", customer: "Ben", paid: false, down_payment: null, items: [item("stk", "Sticker sheet A4", 40, 55, null)] },
+  { id: "o3", ordered_on: "2026-03-02", customer: "Ben", paid: false, down_payment: null, design_fee: null, items: [item("stk", "Sticker sheet A4", 40, 55, null)] },
   // 12 months ago: outside the last 12 months
-  { id: "o4", ordered_on: "2025-12-05", customer: null, paid: true, down_payment: null, items: [item("card", "Laminated photo card A3", 3, 120, 28.32)] },
+  { id: "o4", ordered_on: "2025-12-05", customer: null, paid: true, down_payment: null, design_fee: null, items: [item("card", "Laminated photo card A3", 3, 120, 28.32)] },
   // January: a product since deleted, kept under its name
-  { id: "o5", ordered_on: "2026-01-10", customer: null, paid: true, down_payment: null, items: [item(null, "Bookmark set", 2, 120, 28.32)] },
+  { id: "o5", ordered_on: "2026-01-10", customer: null, paid: true, down_payment: null, design_fee: null, items: [item(null, "Bookmark set", 2, 120, 28.32)] },
 ];
 
 describe("lines and orders", () => {
@@ -59,11 +61,11 @@ describe("lines and orders", () => {
 
   it("an order's sales, profit and pieces", () => {
     // 7,000 + 300 sales; 4,150.40 + 125.50 cost
-    expect(orderTotals(orders[0])).toEqual({ revenue: 7300, collected: 7300, owed: 0, owedOrders: 0, profit: 3024.1, orders: 1, pieces: 25, uncostedPieces: 0, margin: 3024.1 / 7300 });
+    expect(orderTotals(orders[0])).toEqual({ revenue: 7300, collected: 7300, owed: 0, owedOrders: 0, profit: 3024.1, orders: 1, pieces: 25, uncostedPieces: 0, margin: 3024.1 / 7300, designFees: 0, designOrders: 0 });
   });
 
   it("pieces with no cost yet count in sales but are left out of profit", () => {
-    expect(orderTotals(orders[2])).toEqual({ revenue: 2200, collected: 0, owed: 2200, owedOrders: 1, profit: 0, orders: 1, pieces: 40, uncostedPieces: 40, margin: null });
+    expect(orderTotals(orders[2])).toEqual({ revenue: 2200, collected: 0, owed: 2200, owedOrders: 1, profit: 0, orders: 1, pieces: 40, uncostedPieces: 40, margin: null, designFees: 0, designOrders: 0 });
   });
 });
 
@@ -140,8 +142,8 @@ describe("most popular products", () => {
 
   it("a renamed product is shown under its latest name", () => {
     const renamed: Order[] = [
-      { id: "a", ordered_on: "2026-01-01", customer: null, paid: true, down_payment: null, items: [item("cal", "Calendar", 1, 300, 200)] },
-      { id: "b", ordered_on: "2026-02-01", customer: null, paid: true, down_payment: null, items: [item("cal", "Wall calendar A3", 1, 300, 200)] },
+      { id: "a", ordered_on: "2026-01-01", customer: null, paid: true, down_payment: null, design_fee: null, items: [item("cal", "Calendar", 1, 300, 200)] },
+      { id: "b", ordered_on: "2026-02-01", customer: null, paid: true, down_payment: null, design_fee: null, items: [item("cal", "Wall calendar A3", 1, 300, 200)] },
     ];
     expect(productSales(renamed).map((x) => [x.name, x.pieces])).toEqual([["Wall calendar A3", 2]]);
   });
@@ -283,5 +285,89 @@ describe("the chart axis", () => {
     expect(axisMoney(5000, 10000)).toBe("₱5K");
     expect(axisMoney(12500, 25000)).toBe("₱12.5K");
     expect(axisMoney(0, 25000)).toBe("₱0");
+  });
+});
+
+describe("design fees", () => {
+  // A small order of 5 sticker sheets with a ₱125 design fee, not paid yet
+  const small: Order = {
+    id: "d1",
+    ordered_on: "2026-12-02",
+    customer: "Cora",
+    paid: false,
+    down_payment: null,
+    design_fee: 125,
+    items: [item("stk", "Sticker sheet A4", 5, 60, 25.1)],
+  };
+  // A layout only, with no printing
+  const layoutOnly: Order = { id: "d2", ordered_on: "2026-12-03", customer: null, paid: true, down_payment: null, design_fee: 150, items: [] };
+
+  it("adds to what the order comes to, once for the whole order", () => {
+    expect(designFeeOf(small)).toBe(125);
+    expect(designFeeOf(orders[0])).toBe(0);
+    expect(orderRevenue(small)).toBe(425); // 5 × 60 + 125
+    expect(orderRevenue(layoutOnly)).toBe(150);
+  });
+
+  it("is all profit, adds no pieces, and is counted on its own", () => {
+    // 300 sales − 125.50 cost + 125 design
+    expect(orderTotals(small)).toEqual({
+      revenue: 425,
+      collected: 0,
+      owed: 425,
+      owedOrders: 1,
+      profit: 299.5,
+      orders: 1,
+      pieces: 5,
+      uncostedPieces: 0,
+      margin: 299.5 / 425,
+      designFees: 125,
+      designOrders: 1,
+    });
+  });
+
+  it("a design-only order is sales and profit with no pieces", () => {
+    const t = orderTotals(layoutOnly);
+    expect(t).toMatchObject({ revenue: 150, collected: 150, owed: 0, profit: 150, pieces: 0, margin: 1, designFees: 150, designOrders: 1 });
+  });
+
+  it("counts in profit even when a product's cost is not known yet", () => {
+    const t = orderTotals({ ...orders[2], design_fee: 125 });
+    expect(t.revenue).toBe(2325);
+    expect(t.profit).toBe(125);
+    expect(t.uncostedPieces).toBe(40);
+  });
+
+  it("is owed until paid, and a down payment can cover part of it", () => {
+    expect(balanceDue(small)).toBe(425);
+    const down = { ...small, down_payment: 200 };
+    expect(collectedOn(down)).toBe(200);
+    expect(balanceDue(down)).toBe(225);
+    expect(unpaid([down, layoutOnly])).toEqual({ orders: [down], amount: 225, downPayments: 200 });
+  });
+
+  it("adds into every period, month and total", () => {
+    const all = [...orders, small, layoutOnly];
+    const t = summarize(all);
+    expect(t.revenue).toBe(13975); // 13,400 + 425 + 150
+    expect(t.profit).toBe(5156.8); // 4,707.30 + 174.50 + 125 + 150
+    expect(t.designFees).toBe(275);
+    expect(t.designOrders).toBe(2);
+    expect(t.pieces).toBe(85);
+    expect(t.collected + t.owed).toBe(t.revenue);
+    const dec = monthlySeries(all, TODAY).at(-1)!;
+    expect(dec).toMatchObject({ key: "2026-12", revenue: 7875, orders: 3, pieces: 30 });
+  });
+
+  it("is not a product: best sellers are unchanged", () => {
+    expect(productSales([...orders, small, layoutOnly]).map((p) => p.key)).toEqual(productSales([...orders, { ...small, design_fee: null }]).map((p) => p.key));
+    const stickers = productSales([small]).find((p) => p.key === "stk")!;
+    expect(stickers.revenue).toBe(300);
+    expect(stickers.profit).toBe(174.5);
+  });
+
+  it("says so in the order's summary", () => {
+    expect(itemsSummary(small)).toBe("Sticker sheet A4 × 5 + design");
+    expect(itemsSummary(layoutOnly)).toBe("Design only");
   });
 });
