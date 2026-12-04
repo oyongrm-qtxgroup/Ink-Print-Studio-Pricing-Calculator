@@ -64,6 +64,14 @@ export const GenerateOut = z.object({
   missing_occasions: z.array(MissingOccasion).describe("Occasions missing from her season list; empty when nothing is missing or when not asked."),
 });
 
+export const VariantOut = IdeaOut.extend({
+  label: z.string().describe('What makes this version different, in 2 to 4 words, e.g. "Pastel pink", "Rustic kraft", "Gift box set".'),
+});
+
+export const VariantsOut = z.object({
+  versions: z.array(VariantOut),
+});
+
 export const KitOut = z.object({
   steps: z.array(
     z.object({
@@ -80,6 +88,8 @@ export type IdeaOut = z.infer<typeof IdeaOut>;
 export type GenerateOut = z.infer<typeof GenerateOut>;
 export type MissingOccasion = z.infer<typeof MissingOccasion>;
 export type KitOut = z.infer<typeof KitOut>;
+export type VariantOut = z.infer<typeof VariantOut>;
+export type VariantsOut = z.infer<typeof VariantsOut>;
 
 /** What the server tells the model about her shop: names only, never prices. */
 export interface ShopNames {
@@ -94,6 +104,13 @@ export interface ShopNames {
 
 /** An idea as the model wrote it, checked, before it is stored. */
 export type IdeaDraft = Pick<Idea, "title" | "pitch" | "buyers" | "look" | "colors" | "difficulty" | "order_size" | "recipe">;
+
+/** A version of an idea, checked. */
+export type VariantDraft = IdeaDraft & { variant_label: string };
+
+/** Which way she wants the other versions to go. */
+export const VARIANT_DIRECTIONS = ["mix", "colors", "style", "cheaper", "fancier", "own"] as const;
+export type VariantDirection = (typeof VARIANT_DIRECTIONS)[number];
 
 /** A suggested occasion, checked. */
 export interface OccasionSuggestion {
@@ -120,7 +137,17 @@ export type AiFailure = {
 
 export type GenerateResponse = { ok: true; batch_id: string; ideas: Idea[]; occasions: OccasionSuggestion[]; usage: UsageSummary } | AiFailure;
 export type KitResponse = { ok: true; kit: IdeaKit; usage: UsageSummary } | AiFailure;
+export type VariantsResponse = { ok: true; ideas: Idea[]; usage: UsageSummary } | AiFailure;
 export type DrawResponse = { ok: true; kind: string; drawing: string | string[]; usage: UsageSummary } | AiFailure;
+
+export interface VariantsRequest {
+  idea_id: string;
+  direction: VariantDirection;
+  /** Her own words, for direction "own". */
+  note?: string;
+  batch_id: string;
+  confirm?: boolean;
+}
 
 export type GenerateRequest =
   | { mode: "season"; season_key: string; year: number; batch_id: string; confirm?: boolean }

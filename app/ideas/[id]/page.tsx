@@ -3,11 +3,11 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useReady } from "@/components/AppProvider";
-import { CostBar, Drawing, NotReady, Palette, postAi, PriceLadder, Thinking, TimeBar, Timeline } from "@/components/ideas";
+import { CostBar, Drawing, NotReady, Palette, postAi, PriceLadder, Thinking, TimeBar, Timeline, VARIANT_CHOICES, VARIANT_STEPS, VersionCard } from "@/components/ideas";
 import { MaterialForm } from "@/components/forms";
 import { CATEGORY_ICON, Icon } from "@/components/icons";
-import { ErrorText, MarginPill, Screen, Sheet, Spinner, Stepper, Tabs, Tile, TopBar } from "@/components/ui";
-import type { DrawResponse, KitResponse } from "@/lib/ai/ideas-schema";
+import { Chip, ErrorText, MarginPill, Screen, Sheet, Spinner, Stepper, Tabs, Tile, TopBar } from "@/components/ui";
+import type { DrawResponse, KitResponse, VariantDirection, VariantsResponse } from "@/lib/ai/ideas-schema";
 import { SHOP_NAME } from "@/lib/ai/ideas-prompts";
 import { fillPlaceholders, fillText, svgDataUrl } from "@/lib/ai/svg";
 import { aboutPesos, ROUGH_COST } from "@/lib/ai/usage";
@@ -29,16 +29,18 @@ import {
   type NewMaterial,
   type PriceOption,
 } from "@/lib/ideas";
-import { isNotReady, loadIdea, loadSeasonChanges, setIdeaStatus } from "@/lib/ideas-data";
+import { isNotReady, loadFamily, loadIdea, loadSeasonChanges, setIdeaStatus } from "@/lib/ideas-data";
 import { newKey, norm } from "@/lib/recipe";
 import { localToday } from "@/lib/sales";
 import { applyChanges, occurrence, type SeasonChange } from "@/lib/seasons";
-import type { Category, Material } from "@/lib/types";
+import type { Category, Library, Material } from "@/lib/types";
 
 export default function IdeaPage() {
+  const { id } = useParams<{ id: string }>();
+  // A fresh view for each idea, so moving between versions starts clean.
   return (
     <Screen>
-      <IdeaView />
+      <IdeaView key={id} />
     </Screen>
   );
 }
@@ -58,6 +60,8 @@ function IdeaView() {
   const [price, setPrice] = useState<number | null>(null);
   const [pieces, setPieces] = useState<number | null>(null);
   const [adding, setAdding] = useState<NewMaterial | null>(null);
+  // The idea it came from and its other versions; null until loaded.
+  const [family, setFamily] = useState<Idea[] | null>(null);
   const started = useRef(false);
 
   useEffect(() => {
@@ -65,6 +69,7 @@ function IdeaView() {
       ([i, ch]) => {
         setIdea(i);
         setChanges(ch);
+        if (i) loadFamily(sb, i.variant_of ?? i.id).then(setFamily, () => setFamily([]));
       },
       (e) => (isNotReady(e) ? setNotReady(true) : setErrors({ page: e instanceof Error ? e.message : "Could not open this idea." })),
     );
@@ -143,7 +148,13 @@ function IdeaView() {
   const one = makeTime(idea, 1, false);
   const order = makeTime(idea, orderPieces);
   const list = shoppingList(idea, library);
-  const back = idea.source === "ask" ? `/ideas/batch/${idea.batch_id}` : `/ideas/season/${idea.season_key}?year=${idea.season_year}`;
+  // A version goes back to the idea it came from; that idea goes back to its list.
+  const back = idea.variant_of
+    ? `/ideas/${idea.variant_of}`
+    : idea.source === "ask"
+      ? `/ideas/batch/${idea.batch_id}`
+      : `/ideas/season/${idea.season_key}?year=${idea.season_year}`;
+  const original = idea.variant_of ? family?.find((f) => f.id === idea.variant_of) : undefined;
   const entry = idea.source === "season" ? applyChanges(changes).find((e) => e.season.key === idea.season_key) : undefined;
   const plan = entry && idea.season_year ? seasonPlan(occurrence(entry.season, idea.season_year, entry.overrides), today) : idea.ask ? askPlan(idea.ask, order.total, today) : [];
   const values = { price: chosen ? priceLabel(chosen) : "", shop: SHOP_NAME };
@@ -183,6 +194,14 @@ function IdeaView() {
     <div className="app has-tabs">
       <TopBar title={idea.title} back={back} />
       <div className="body idea-page">
+        {idea.variant_of && (
+          <Link className="version-of" href={`/ideas/${idea.variant_of}`} data-testid="version-of">
+            <span className="tagline vtag">{idea.variant_label || "Version"}</span>
+            <span>
+              A version of <b>{original?.title ?? "the first idea"}</b>
+            </span>
+          </Link>
+        )}
         <div className="idea-layout">
           <div className="stack idea-visual">
             <figure className="mockup">
@@ -286,6 +305,8 @@ function IdeaView() {
             </section>
           </div>
         </div>
+
+        <OtherVersions idea={idea} family={family} setFamily={setFamily} library={library} />
 
         <section className="stack">
           <h2 className="section-title">Recipe</h2>
@@ -487,6 +508,137 @@ function IdeaView() {
       )}
       <Tabs />
     </div>
+  );
+}
+
+/**
+ * Other versions of this idea: the ones she has, side by side with their
+ * pictures and profit, and a way to ask for four more in the direction she picks.
+ */
+function OtherVersions({
+  idea,
+  family,
+  setFamily,
+  library,
+}: {
+  idea: Idea;
+  family: Idea[] | null;
+  setFamily: React.Dispatch<React.SetStateAction<Idea[] | null>>;
+  library: Library;
+}) {
+  const [direction, setDirection] = useState<VariantDirection>("mix");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [drawing, setDrawing] = useState<Set<string>>(new Set());
+  const strip = useRef<HTMLDivElement>(null);
+  const rootId = idea.variant_of ?? idea.id;
+  // The idea on screen is the freshest copy of itself (its sketch may have just been drawn).
+  const shown = (family ?? []).map((f) => (f.id === idea.id ? { ...f, drawings: { ...f.drawings, sketch: idea.drawings.sketch ?? f.drawings.sketch } } : f));
+  const root = shown.find((f) => f.id === rootId);
+  const baseProfit = root ? costIdea(root, library, root.ask?.price_each).result?.profit ?? null : null;
+  const choice = VARIANT_CHOICES.find((c) => c.key === direction)!;
+  const ready = direction !== "own" || note.trim().length > 0;
+
+  function drawSketches(list: Idea[]) {
+    const todo = list.filter((i) => !i.drawings.sketch);
+    setDrawing((d) => new Set([...d, ...todo.map((i) => i.id)]));
+    for (const i of todo) {
+      void postAi<DrawResponse>("/api/ideas/draw", { idea_id: i.id, kind: "sketch" }, true).then((r) => {
+        setDrawing((d) => {
+          const n = new Set(d);
+          n.delete(i.id);
+          return n;
+        });
+        if (r.ok && typeof r.drawing === "string") {
+          const svg = r.drawing;
+          setFamily((all) => all?.map((x) => (x.id === i.id ? { ...x, drawings: { ...x.drawings, sketch: svg } } : x)) ?? all);
+        }
+      });
+    }
+  }
+
+  async function more() {
+    if (!ready) return;
+    setBusy(true);
+    setError(null);
+    const r = await postAi<VariantsResponse>("/api/ideas/variants", {
+      idea_id: idea.id,
+      direction,
+      ...(direction === "own" ? { note: note.trim() } : {}),
+      batch_id: newKey(),
+    });
+    setBusy(false);
+    if (!r.ok) {
+      if (r.reason !== "confirm") setError(r.message);
+      return;
+    }
+    setFamily((f) => [...(f ?? []), ...r.ideas]);
+    drawSketches(r.ideas);
+    // A later batch lands past the edge of the strip: bring its first one into view.
+    const firstNew = r.ideas[0]?.id;
+    requestAnimationFrame(() => {
+      const el = strip.current;
+      const card = el?.querySelector<HTMLElement>(`[data-id="${firstNew}"]`);
+      if (!el || !card || card === el.children[1]) return;
+      el.scrollTo({ left: el.scrollLeft + card.getBoundingClientRect().left - el.getBoundingClientRect().left - 2, behavior: "smooth" });
+    });
+  }
+
+  return (
+    <section className="stack other-versions" data-testid="other-versions">
+      <h2 className="section-title">Other versions</h2>
+      {shown.length > 1 ? (
+        <>
+          <p className="help">Tap one to see its picture, recipe, price and guide.</p>
+          <div className="versions" ref={strip} data-testid="versions">
+            {shown.map((v) => (
+              <VersionCard
+                key={v.id}
+                idea={v}
+                library={library}
+                current={v.id === idea.id}
+                first={v.id === rootId}
+                baseProfit={baseProfit}
+                drawing={drawing.has(v.id)}
+              />
+            ))}
+          </div>
+        </>
+      ) : (
+        <p className="help">Like this one? See it in other colors or another style, or cheaper or fancier. Each version gets its own picture, recipe and price.</p>
+      )}
+
+      {busy ? (
+        <Thinking steps={VARIANT_STEPS} note="This takes a minute or two. The versions are saved with this idea." />
+      ) : (
+        <div className="stack" style={{ gap: 10 }}>
+          <div className="chips" role="group" aria-label="What kind of versions">
+            {VARIANT_CHOICES.map((c) => (
+              <Chip key={c.key} on={direction === c.key} onClick={() => setDirection(c.key)}>
+                {c.label}
+              </Chip>
+            ))}
+          </div>
+          <small className="help">{choice.hint}</small>
+          {direction === "own" && (
+            <div className="input">
+              <input
+                aria-label="What should change?"
+                placeholder="e.g. blue for a baby boy, with his name"
+                value={note}
+                maxLength={300}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </div>
+          )}
+          <button type="button" className="btn ghost" onClick={() => void more()} disabled={!ready} data-testid="more-versions">
+            Show 4 {shown.length > 1 ? "more" : "other"} versions <small className="cost">{aboutPesos(ROUGH_COST.variants + 4 * ROUGH_COST.sketch)}</small>
+          </button>
+        </div>
+      )}
+      <ErrorText>{error}</ErrorText>
+    </section>
   );
 }
 

@@ -90,6 +90,7 @@ export function aboutPesos(dollars: number): string {
 export const ROUGH_COST = {
   season: 0.28,
   ask: 0.19,
+  variants: 0.2,
   kit: 0.2,
   sketch: 0.03,
   mockup: 0.11,

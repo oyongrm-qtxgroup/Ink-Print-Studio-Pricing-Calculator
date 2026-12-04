@@ -3,6 +3,8 @@ import {
   askPlan,
   cleanColors,
   costIdea,
+  countVersions,
+  familyOrder,
   ideaToProduct,
   makeTime,
   minutesLabel,
@@ -263,4 +265,26 @@ it("writes prices short", () => {
 
 it("keeps only real colors", () => {
   expect(cleanColors(["#d7262b", "FFD700", "red", "#d7262b", 5, "#123"])).toEqual(["#D7262B", "#FFD700"]);
+});
+
+describe("versions", () => {
+  it("counts each idea's versions, leaving out the ones she passed on", () => {
+    const counts = countVersions([
+      { variant_of: "a", status: "new" },
+      { variant_of: "a", status: "kept" },
+      { variant_of: "a", status: "dismissed" },
+      { variant_of: "b", status: "made" },
+      { variant_of: null, status: "new" },
+    ]);
+    expect([...counts.entries()]).toEqual([
+      ["a", 2],
+      ["b", 1],
+    ]);
+  });
+
+  it("shows the original first, then the versions in the order they came, the ones she passed on last", () => {
+    const at = (id: string, created_at: string, position: number, status: Idea["status"] = "new") => ({ id, created_at, position, status }) as Idea;
+    const list = [at("v3", "2026-12-04T02:00:00Z", 0, "dismissed"), at("v2", "2026-12-04T01:00:00Z", 1), at("root", "2026-12-03T01:00:00Z", 2), at("v1", "2026-12-04T01:00:00Z", 0)];
+    expect(familyOrder(list, "root").map((i) => i.id)).toEqual(["root", "v1", "v2", "v3"]);
+  });
 });

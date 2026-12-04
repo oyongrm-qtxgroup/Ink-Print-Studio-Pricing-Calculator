@@ -108,6 +108,8 @@ function idea(over: Partial<Idea> & Pick<Idea, "title" | "recipe">): Idea {
     drawings: {},
     status: "new",
     product_id: null,
+    variant_of: null,
+    variant_label: null,
     created_at: NOW.toISOString(),
     ...over,
   };
@@ -189,6 +191,37 @@ const kit: IdeaKit = {
   tips: ["Ask for the photo by Messenger in good light.", "Offer a set of 3 for families."],
 };
 
+/** The four versions the fake AI makes of an idea: other colors, another style, cheaper and fancier. */
+const VERSION_LOOKS = [
+  { label: "Pastel pink", title: "Pastel photo ornament", colors: ["#F8BBD0", "#FFF3E0", "#B2DFDB"] },
+  { label: "Navy and gold", title: "Navy and gold photo ornament", colors: ["#1A237E", "#F5D76E", "#FFFFFF"] },
+  { label: "Rustic kraft", title: "Kraft tag ornament", colors: ["#A1887F", "#5D4037", "#FFF8E1"], cheaper: true },
+  { label: "Gift box of 3", title: "Ornament gift box of 3", colors: ["#B71C1C", "#F5D76E", "#1B5E20"], fancier: true },
+];
+let versionSeq = 0;
+function versionsOf(base: Idea, rootId: string): Idea[] {
+  return VERSION_LOOKS.map((v, position) => ({
+    ...base,
+    id: `00000000-0000-4000-9000-${String(++versionSeq).padStart(12, "0")}`,
+    batch_id: "b-versions",
+    position,
+    title: v.title,
+    colors: v.colors,
+    variant_of: rootId,
+    variant_label: v.label,
+    kit: null,
+    drawings: {},
+    status: "new",
+    created_at: new Date(NOW.getTime() + 60_000).toISOString(),
+    recipe: {
+      ...base.recipe,
+      // Cheaper: no pouch and less handwork. Fancier: three to a box, and more of her time.
+      parts: v.cheaper ? base.recipe.parts.filter((p) => p.label !== "Pouch") : v.fancier ? base.recipe.parts.map((p) => (p.kind === "printed" ? { ...p, pieces_per_sheet: 2 } : p)) : base.recipe.parts,
+      hands_on_minutes: v.cheaper ? 3 : v.fancier ? 14 : base.recipe.hands_on_minutes,
+    },
+  }));
+}
+
 function svg(w: number, h: number, fill: string, label = "") {
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">` +
@@ -256,8 +289,26 @@ async function fakeSupabase(route: Route, db: Db) {
   if (!rows) {
     return route.fulfill({ status: 404, json: { code: "PGRST205", message: `Could not find the table 'public.${table}' in the schema cache` } });
   }
-  const filters = [...url.searchParams].filter(([, v]) => v.startsWith("eq."));
-  const match = (r: Row) => filters.every(([k, v]) => String(r[k]) === v.slice(3));
+  // The filters the app uses: eq., is.null, in.(...) and or=(a.eq.x,b.eq.y).
+  const test1 = (r: Row, k: string, v: string): boolean => {
+    if (v.startsWith("eq.")) return String(r[k]) === v.slice(3);
+    if (v === "is.null") return r[k] == null;
+    if (v.startsWith("in.(")) return v.slice(4, -1).split(",").includes(String(r[k]));
+    return true;
+  };
+  const filters = [...url.searchParams].filter(([k]) => !["select", "order", "limit", "offset", "on_conflict", "columns"].includes(k));
+  const match = (r: Row) =>
+    filters.every(([k, v]) =>
+      k === "or"
+        ? v
+            .slice(1, -1)
+            .split(",")
+            .some((c) => {
+              const [col, op, ...rest] = c.split(".");
+              return test1(r, col, `${op}.${rest.join(".")}`);
+            })
+        : test1(r, k, v),
+    );
   const single = (req.headers()["accept"] ?? "").includes("vnd.pgrst.object");
   const body = req.postData() ? (JSON.parse(req.postData()!) as Row | Row[]) : null;
   const returning = (req.headers()["prefer"] ?? "").includes("return=representation");
@@ -311,6 +362,12 @@ function fakeAi(page: Page, db: Db, calls: { path: string; body: Row }[]) {
       const list = body.mode === "ask" ? askIdeas : seasonIdeas;
       for (const i of list) if (!row(i.id)) db.ideas!.push({ ...i, user_id: USER_ID } as unknown as Row);
       return route.fulfill({ json: { ok: true, batch_id: list[0].batch_id, ideas: list, occasions: [], usage } });
+    }
+    if (p.endsWith("/variants")) {
+      const base = row(body.idea_id)!;
+      const made = versionsOf(base, base.variant_of ?? base.id);
+      for (const v of made) db.ideas!.push({ ...v, user_id: USER_ID } as unknown as Row);
+      return route.fulfill({ json: { ok: true, ideas: made, usage } });
     }
     if (p.endsWith("/kit")) {
       const r = row(body.idea_id);
@@ -437,6 +494,76 @@ test("an idea opens as a full visual guide", async ({ context, page }) => {
   await expect(page).toHaveURL(new RegExp(`/ideas/${ornament.id}/print$`));
   await expect(page.locator(".print-sheet img")).toBeVisible();
   await shot(page, "04-print-sheet");
+});
+
+test("she likes an idea and sees it in other colors, styles, cheaper and fancier", async ({ context, page }) => {
+  const ornament = seasonIdeas[0];
+  const ready = (i: Idea) => ({ ...i, kit, drawings: { mockup: drawingFor("mockup", i.colors) as string, sketch: drawingFor("sketch", i.colors) as string } });
+  const db = freshDb({ ready: true, ideas: seasonIdeas.map(ready) });
+  const calls: { path: string; body: Row }[] = [];
+  await openApp(context, page, db);
+  await fakeAi(page, db, calls);
+  await page.goto(`/ideas/${ornament.id}`);
+
+  const section = page.getByTestId("other-versions");
+  await expect(section.getByRole("heading", { name: "Other versions" })).toBeVisible();
+  await expect(section.getByTestId("version-card")).toHaveCount(0);
+  // Her own words need words before anything is sent.
+  await section.getByRole("button", { name: "Your own words" }).click();
+  await expect(section.getByTestId("more-versions")).toBeDisabled();
+  await section.getByRole("button", { name: "Other colors" }).click();
+  await expect(section).toContainText("The same design in 4 other color sets.");
+  await section.getByTestId("more-versions").click();
+
+  // Four versions next to the first idea, each with its own picture, colors and profit.
+  const cards = section.getByTestId("version-card");
+  await expect(cards).toHaveCount(5);
+  await expect(cards.first()).toContainText("First idea");
+  await expect(cards.first()).toContainText("Showing");
+  await expect(cards.nth(1)).toContainText("Pastel pink");
+  await expect(section.locator(".version-card img.idea-thumb")).toHaveCount(5);
+  expect(calls.find((c) => c.path.endsWith("/variants"))?.body).toMatchObject({ idea_id: ornament.id, direction: "colors" });
+  expect(calls.filter((c) => c.path.endsWith("/draw")).map((c) => c.body.kind)).toEqual(["sketch", "sketch", "sketch", "sketch"]);
+  // Each version is priced from her library and compared with the first idea:
+  // the cheaper one sells for less and keeps less, the fancier one keeps more.
+  const profitOf = (label: string | null) => {
+    const i = (label ? db.ideas!.find((r) => r.variant_label === label) : ornament) as unknown as Idea;
+    return costIdea(i, library).result!.profit;
+  };
+  const first = profitOf(null);
+  const kraft = db.ideas!.find((r) => r.variant_label === "Rustic kraft") as unknown as Idea;
+  const gap = (n: number) => priceLabel(Math.round(Math.abs(n - first) * 100) / 100);
+  expect(profitOf("Rustic kraft")).toBeLessThan(first);
+  expect(profitOf("Gift box of 3")).toBeGreaterThan(first);
+  await expect(cards.nth(3)).toContainText(`▼ ${gap(profitOf("Rustic kraft"))} less profit`);
+  await expect(cards.nth(4)).toContainText(`▲ ${gap(profitOf("Gift box of 3"))} more profit`);
+  await expect(cards.nth(4)).toContainText(priceLabel(costIdea(db.ideas!.find((r) => r.variant_label === "Gift box of 3") as unknown as Idea, library).suggested!));
+  await shot(page, "08-other-versions");
+  // The first idea stays in view, next to its first new version.
+  expect(await section.getByTestId("versions").evaluate((el) => el.scrollLeft)).toBe(0);
+  await section.screenshot({ path: path.join(SHOTS, "08b-other-versions-strip.png") });
+
+  // A version opens as an idea of its own, and points back to the first idea.
+  await cards.nth(3).click();
+  await expect(page).toHaveURL(new RegExp(`/ideas/${kraft.id}$`));
+  await expect(page.getByTestId("version-of")).toContainText(`A version of ${ornament.title}`);
+  await expect(page.getByTestId("version-of")).toContainText("Rustic kraft");
+  await expect(page.getByTestId("version-card").nth(3)).toContainText("Showing");
+  await expect(page.getByText("Print the sheet")).toBeVisible();
+  await shot(page, "09-a-version");
+  await page.getByTestId("version-of").screenshot({ path: path.join(SHOTS, "09c-version-of.png") });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await shot(page, "09b-a-version-laptop");
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  // Back goes to the first idea; the season's list still shows the first ideas only, with a count.
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page).toHaveURL(new RegExp(`/ideas/${ornament.id}$`));
+  await page.goto("/ideas/season/christmas?year=2026");
+  const list = page.getByTestId("idea-card");
+  await expect(list).toHaveCount(seasonIdeas.length);
+  await expect(list.first().getByTestId("versions-tag")).toHaveText("+4 versions");
+  await shot(page, "10-season-with-versions");
 });
 
 test("an idea with something new to buy says what is missing", async ({ context, page }) => {

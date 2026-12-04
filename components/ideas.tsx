@@ -4,7 +4,7 @@
 // her own library; the AI's drawings are shown as images only.
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import type { AiFailure } from "@/lib/ai/ideas-schema";
+import type { AiFailure, VariantDirection } from "@/lib/ai/ideas-schema";
 import { SHOP_NAME } from "@/lib/ai/ideas-prompts";
 import { fillPlaceholders, svgDataUrl } from "@/lib/ai/svg";
 import { aboutPesos, budgetState, DEFAULT_MONTHLY_LIMIT, usd } from "@/lib/ai/usage";
@@ -66,7 +66,7 @@ export function NotReady() {
   return (
     <div className="notice warn" role="status" data-testid="not-ready">
       <b>The Season Studio needs a one-time database update.</b>
-      <span>Whoever set up the app can apply it (supabase/migrations/20261203150000_ideas.sql). Your products, sales and prices are not affected.</span>
+      <span>Whoever set up the app can apply it (the files in supabase/migrations). Your products, sales and prices are not affected.</span>
     </div>
   );
 }
@@ -148,8 +148,80 @@ export function IdeaCard({ idea, library, drawing }: { idea: Idea; library: Libr
           <span className={`tagline ${list.buy.length ? "buy" : "have"}`}>{list.buy.length ? `Buy ${list.buy.length} new ${list.buy.length === 1 ? "thing" : "things"}` : "Uses what you have"}</span>
           <span className="tagline">{DIFFICULTY[idea.difficulty]}</span>
           {idea.status === "made" && <span className="tagline have">Made</span>}
+          {!!idea.versions && (
+            <span className="tagline vtag" data-testid="versions-tag">
+              +{idea.versions} {idea.versions === 1 ? "version" : "versions"}
+            </span>
+          )}
         </div>
       </div>
+    </Link>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Other versions of an idea
+// ---------------------------------------------------------------------------
+
+/** The ways she can ask for other versions, with what each gives. */
+export const VARIANT_CHOICES: { key: VariantDirection; label: string; hint: string }[] = [
+  { key: "mix", label: "A mix", hint: "Other colors, another style, a cheaper one and a fancier one." },
+  { key: "colors", label: "Other colors", hint: "The same design in 4 other color sets." },
+  { key: "style", label: "Other styles", hint: "Minimal, hand-drawn, cute and elegant takes." },
+  { key: "cheaper", label: "Cheaper", hint: "4 ways to make it cost less or go faster." },
+  { key: "fancier", label: "Fancier", hint: "4 premium takes worth a higher price." },
+  { key: "own", label: "Your own words", hint: "Tell the AI what to change." },
+];
+
+export const VARIANT_STEPS = ["Looking at this idea", "Trying other looks", "Writing the recipes", "Checking them against your library"];
+
+/**
+ * One version in the Other versions strip: its picture, what is different,
+ * its colors, and what it earns, next to the first idea's profit.
+ */
+export function VersionCard({
+  idea,
+  library,
+  current,
+  first,
+  baseProfit,
+  drawing,
+}: {
+  idea: Idea;
+  library: Library;
+  current: boolean;
+  first: boolean;
+  baseProfit: number | null;
+  drawing?: boolean;
+}) {
+  const c = useMemo(() => costIdea(idea, library, idea.ask?.price_each), [idea, library]);
+  const delta = !first && baseProfit != null && c.result ? Math.round((c.result.profit - baseProfit) * 100) / 100 : null;
+  return (
+    <Link
+      href={`/ideas/${idea.id}`}
+      className={`version-card${current ? " current" : ""}${idea.status === "dismissed" ? " dismissed" : ""}`}
+      aria-current={current ? "page" : undefined}
+      data-id={idea.id}
+      data-testid="version-card"
+    >
+      <IdeaThumb idea={idea} drawing={drawing} />
+      <span className="vc-label">{first ? "First idea" : idea.variant_label || idea.title}</span>
+      <Palette colors={idea.colors} size={12} />
+      {c.result ? (
+        <small className="vc-money">
+          Sell <b>{priceLabel(c.result.sellingPrice)}</b>
+          <br />
+          Profit <b className={`text-${marginLevel(c.result.margin)}`}>{priceLabel(c.result.profit)}</b>
+        </small>
+      ) : (
+        <small className="vc-money warn">Needs {c.unpriced.length ? "a price" : "a few answers"}</small>
+      )}
+      {delta != null && Math.abs(delta) >= 0.5 && (
+        <small className={`vc-delta ${delta > 0 ? "up" : "down"}`}>
+          {delta > 0 ? "▲" : "▼"} {priceLabel(Math.abs(delta))} {delta > 0 ? "more" : "less"} profit
+        </small>
+      )}
+      {current && <span className="vc-here">Showing</span>}
     </Link>
   );
 }

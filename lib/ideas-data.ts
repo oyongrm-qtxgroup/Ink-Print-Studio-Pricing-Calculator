@@ -1,7 +1,7 @@
 // Reads and writes for the Season Studio. Row level security limits every
 // query to the signed-in user's own rows. Used by the screens and the routes.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { AskBrief, Idea, IdeaDrawings, IdeaKit, IdeaRecipe, IdeaStatus } from "./ideas";
+import { countVersions, familyOrder, type AskBrief, type Idea, type IdeaDrawings, type IdeaKit, type IdeaRecipe, type IdeaStatus } from "./ideas";
 import type { SeasonChange, YearDates } from "./seasons";
 import { monthStartManila } from "./ai/usage";
 
@@ -49,6 +49,8 @@ interface IdeaRow {
   sketch?: string | null;
   status: IdeaStatus;
   product_id: string | null;
+  variant_of?: string | null;
+  variant_label?: string | null;
   created_at: string;
 }
 
@@ -75,13 +77,15 @@ export function toIdea(r: IdeaRow): Idea {
     drawings,
     status: r.status,
     product_id: r.product_id,
+    variant_of: r.variant_of ?? null,
+    variant_label: r.variant_label ?? null,
     created_at: r.created_at,
   };
 }
 
 /** Everything a card needs, with only the small drawing (the others can be large). */
 const LIST_SELECT =
-  "id,batch_id,source,season_key,season_year,ask,position,title,pitch,buyers,look,colors,difficulty,order_size,recipe,status,product_id,created_at,sketch:drawings->>sketch";
+  "id,batch_id,source,season_key,season_year,ask,position,title,pitch,buyers,look,colors,difficulty,order_size,recipe,status,product_id,variant_of,variant_label,created_at,sketch:drawings->>sketch";
 
 export async function loadSeasonIdeas(sb: SupabaseClient, seasonKey: string, year: number): Promise<Idea[]> {
   const rows = check(
@@ -90,28 +94,54 @@ export async function loadSeasonIdeas(sb: SupabaseClient, seasonKey: string, yea
       .select(LIST_SELECT)
       .eq("season_key", seasonKey)
       .eq("season_year", year)
+      .is("variant_of", null)
       .order("created_at", { ascending: false })
       .order("position"),
   ) as unknown as IdeaRow[];
-  return rows.map(toIdea);
+  return withVersions(sb, rows.map(toIdea));
 }
 
 export async function loadBatch(sb: SupabaseClient, batchId: string): Promise<Idea[]> {
-  const rows = check(await sb.from("ideas").select(LIST_SELECT).eq("batch_id", batchId).order("position")) as unknown as IdeaRow[];
-  return rows.map(toIdea);
+  const rows = check(await sb.from("ideas").select(LIST_SELECT).eq("batch_id", batchId).is("variant_of", null).order("position")) as unknown as IdeaRow[];
+  return withVersions(sb, rows.map(toIdea));
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Lists show the originals only; each says how many versions it has. */
+async function withVersions(sb: SupabaseClient, ideas: Idea[]): Promise<Idea[]> {
+  if (ideas.length === 0) return ideas;
+  const rows = check(
+    await sb
+      .from("ideas")
+      .select("variant_of,status")
+      .in(
+        "variant_of",
+        ideas.map((i) => i.id),
+      ),
+  ) as { variant_of: string | null; status: IdeaStatus }[];
+  const counts = countVersions(rows);
+  return ideas.map((i) => ({ ...i, versions: counts.get(i.id) ?? 0 }));
+}
+
+/** An idea and all its versions, for the Other versions gallery: the original first. */
+export async function loadFamily(sb: SupabaseClient, rootId: string): Promise<Idea[]> {
+  if (!UUID_RE.test(rootId)) return [];
+  const rows = check(await sb.from("ideas").select(LIST_SELECT).or(`id.eq.${rootId},variant_of.eq.${rootId}`)) as unknown as IdeaRow[];
+  return familyOrder(rows.map(toIdea), rootId);
 }
 
 /** Her latest ideas of any kind, newest first, for the Ideas tab. */
 export async function loadRecentIdeas(sb: SupabaseClient, limit = 60): Promise<Idea[]> {
   const rows = check(
-    await sb.from("ideas").select(LIST_SELECT).order("created_at", { ascending: false }).order("position").limit(limit),
+    await sb.from("ideas").select(LIST_SELECT).is("variant_of", null).order("created_at", { ascending: false }).order("position").limit(limit),
   ) as unknown as IdeaRow[];
-  return rows.map(toIdea);
+  return withVersions(sb, rows.map(toIdea));
 }
 
 /** How many ideas each season has, by year, for the season map. */
 export async function loadSeasonCounts(sb: SupabaseClient): Promise<Map<string, number>> {
-  const rows = check(await sb.from("ideas").select("season_key,season_year,status").eq("source", "season")) as {
+  const rows = check(await sb.from("ideas").select("season_key,season_year,status").eq("source", "season").is("variant_of", null)) as {
     season_key: string;
     season_year: number;
     status: IdeaStatus;

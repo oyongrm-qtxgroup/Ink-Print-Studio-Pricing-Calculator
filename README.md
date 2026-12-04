@@ -143,6 +143,15 @@ Open an idea for its full guide. It has:
 - when to do what
 - a sheet to print and cut
 - a picture and captions to post
+- other versions of it
+
+**Other versions.** Like an idea but want it different? Under **Other versions**,
+pick **A mix**, **Other colors**, **Other styles**, **Cheaper**, **Fancier**, or
+**Your own words** ("blue, for a baby boy"), then tap **Show 4 other versions**.
+Each version is a full idea of its own, with a picture, a recipe, a price and a
+guide. They sit side by side with the first idea, each with its sell price and
+profit and how that profit compares with the first one. Asking again adds 4 more.
+In the season's list, the first idea shows how many versions it has.
 
 The pictures cost a little each, so only the small one and the big one are made
 by themselves; the rest wait for a tap. **Make it a product** turns the idea into
@@ -253,6 +262,12 @@ template loads that template's recipe.
   are SVG from the model, cleaned by an allowlist sanitizer (`lib/ai/svg.ts`), and
   always shown as `<img>`, so nothing in them can run. Prices go into pictures and
   captions through a `{price}` placeholder.
+- **Other versions** come from `/api/ideas/variants`. It works like
+  `/generate`: two calls of two versions each, side by side, with the direction
+  she picked, and the same checks. Each version is a row in `ideas`, with
+  `variant_of` pointing at the first idea and a short `variant_label`.
+  Versions of a version join the same family. Lists show only first ideas,
+  with a count of their versions.
 - **Spending** is logged per call in `ai_usage`, for photo scans as well. Every
   AI route checks this month's total (Manila time) against
   `settings.ai_monthly_limit` first. From 80% it answers 409 and the app asks her;
@@ -261,6 +276,8 @@ template loads that template's recipe.
   `ideas`, `ai_usage`, the limit column and the `set_idea_drawing` function. All
   of it has row level security. Until it is applied, the Ideas tab and the AI
   section of Settings say so, and the rest of the app is unchanged.
+  `20261204120000_idea_variants.sql` adds `variant_of` and `variant_label` for
+  other versions. It must be applied before the app that uses them is deployed.
 
 ## Development
 
