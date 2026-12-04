@@ -7,9 +7,9 @@ import { DraftIncompleteError, DraftRefusedError, draftFromPhotos, type ImageMed
 import type { DraftResponse } from "@/lib/ai/schema";
 import { logUsage } from "@/lib/ai/route";
 import { libraryNames, sanitizeModelDraft } from "@/lib/ai/validate";
-import { PHOTO_BUCKET } from "@/lib/data";
+import { PHOTO_BUCKET, splitMaterials, type MaterialRow } from "@/lib/data";
 import { getServerSupabase } from "@/lib/supabase/server";
-import type { Library, Material, Product } from "@/lib/types";
+import type { Library, Product } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -53,7 +53,8 @@ export async function POST(req: Request) {
     sb.from("products").select("id,name,product_type,size").eq("is_template", true),
   ]);
   if (mats.error || tpls.error) return reply({ ok: false, reason: "failed", message: "Could not read your materials." }, 500);
-  const lib: Library = { settings: null, materials: mats.data as Material[], machines: [], inks: [], inkRates: [] };
+  // Only priced materials: one still waiting for a price cannot be used yet.
+  const lib: Library = { settings: null, materials: splitMaterials(mats.data as MaterialRow[]).priced, machines: [], inks: [], inkRates: [] };
   const names = libraryNames(lib, (tpls.data ?? []) as unknown as Product[]);
 
   // Photos from the private bucket.

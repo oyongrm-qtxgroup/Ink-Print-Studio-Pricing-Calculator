@@ -5,7 +5,7 @@
 import { cleanColors, type IdeaKit, type IdeaPart, type NewMaterial } from "../ideas";
 import { norm } from "../recipe";
 import { productSales } from "../sales";
-import { otherMachinesOf, printersOf, type Category, type Library, type Order, type Product } from "../types";
+import { ITEM_CATEGORIES, itemsOf, otherMachinesOf, printersOf, sheetsOf, type Category, type Library, type Order, type Product } from "../types";
 import type { GenerateOut, IdeaDraft, IdeaOut, KitOut, MissingOccasion, OccasionSuggestion, ShopNames } from "./ideas-schema";
 
 export const clean = (s: unknown, max: number) => (typeof s === "string" ? s.trim().replace(/\s+/g, " ").slice(0, max) : "");
@@ -15,10 +15,8 @@ export function shopNames(lib: Library, products: Product[], orders: Order[], to
   const yearAgo = `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`;
   const sales = productSales(orders.filter((o) => o.ordered_on >= yearAgo));
   return {
-    papers: lib.materials.filter((m) => m.category === "paper").map((m) => ({ name: m.name, size: m.paper_size })),
-    items: lib.materials
-      .filter((m) => m.category !== "paper")
-      .map((m) => ({ name: m.name, kind: m.category as "binding" | "extra" | "packaging" })),
+    papers: sheetsOf(lib).map((m) => ({ name: m.name, size: m.paper_size })),
+    items: itemsOf(lib).map((m) => ({ name: m.name, kind: m.category })),
     printers: printersOf(lib).map((m) => m.name),
     machines: otherMachinesOf(lib).map((m) => ({ name: m.name, kind: m.kind })),
     products: products.slice(0, 60).map((p) => ({ name: p.name, type: p.product_type, size: p.size })),
@@ -60,12 +58,18 @@ function pick(list: string[], name: unknown): string | null {
   return byKey.get(norm(name)) ?? byKey.get(norm(name.replace(/\s*[[(][^\])]{1,30}[\])]\s*$/, ""))) ?? null;
 }
 
-const CATEGORIES: Category[] = ["paper", "binding", "extra", "packaging"];
-
 function newMaterial(raw: IdeaOut["parts"][number]["new_material"], fallbackName: string, printed: boolean): NewMaterial | null {
   const name = text(raw?.name, 80) || text(fallbackName, 80);
   if (!name) return null;
-  const category = printed ? "paper" : CATEGORIES.includes(raw?.category as Category) && raw?.category !== "paper" ? (raw!.category as Category) : "extra";
+  // A printed part is printed on paper, or on a specialty sheet (magnetic, PVC, PET); anything else is an item of its own kind.
+  const asked = raw?.category as Category | undefined;
+  const category: Category = printed
+    ? asked === "specialty"
+      ? "specialty"
+      : "paper"
+    : asked && (ITEM_CATEGORIES as string[]).includes(asked)
+      ? asked
+      : "extra";
   return {
     name,
     category,

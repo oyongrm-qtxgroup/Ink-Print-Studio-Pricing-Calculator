@@ -3,11 +3,16 @@
 // Limits (how many, how long) are applied afterwards by ideas-validate.ts.
 import { z } from "zod";
 import type { AskBrief, Idea, IdeaKit } from "../ideas";
+import type { ItemCategory } from "../types";
 
 const NewMaterialOut = z.object({
   name: z.string().describe('A plain name she can shop for, e.g. "Satin ribbon 1 cm, red".'),
-  category: z.enum(["paper", "binding", "extra", "packaging"]),
-  paper_size: z.string().nullable().describe("Papers only: the sheet size name (A4, A3, 4R ...). Null for anything else."),
+  category: z
+    .enum(["paper", "specialty", "lamination", "binding", "packaging", "extra"])
+    .describe(
+      "paper: paper and sticker paper. specialty: magnetic, PVC and PET sheets, sintra board. lamination: laminating and cold laminating film. binding: binding and accessories (rings, eyelets, tape). packaging: bags, boxes, cards that go in the package. extra: anything else (ribbon, cord).",
+    ),
+  paper_size: z.string().nullable().describe("Sheets that go through the printer only: the sheet size name (A4, A3, 4R, ATM ...). Null for anything else."),
   pack_hint: z.string().describe('How it is usually sold, e.g. "roll of 25 m", "pack of 100". Never a price.'),
   where: z.string().describe('Where a small shop in the Philippines usually buys it, e.g. "school and office supply stores", "online shops".'),
 });
@@ -79,7 +84,7 @@ export type KitOut = z.infer<typeof KitOut>;
 /** What the server tells the model about her shop: names only, never prices. */
 export interface ShopNames {
   papers: { name: string; size: string | null }[];
-  items: { name: string; kind: "binding" | "extra" | "packaging" }[];
+  items: { name: string; kind: ItemCategory }[];
   printers: string[];
   machines: { name: string; kind: string }[];
   products: { name: string; type: string | null; size: string | null }[];

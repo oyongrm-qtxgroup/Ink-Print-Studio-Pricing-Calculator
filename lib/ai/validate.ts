@@ -3,17 +3,15 @@
 // and numbers outside sensible ranges become questions for her instead.
 import type { Draft } from "../draft";
 import { fromTemplate, newKey, norm, onlyPrinter } from "../recipe";
-import type { AiField, Library, Part, Product } from "../types";
+import { itemsOf, sheetsOf, type AiField, type Library, type Part, type Product } from "../types";
 import type { LibraryNames, ModelDraft } from "./schema";
 
 const clean = (s: unknown, max: number) => (typeof s === "string" ? s.trim().replace(/\s+/g, " ").slice(0, max) : "");
 
 export function libraryNames(lib: Library, templates: Product[]): LibraryNames {
   return {
-    papers: lib.materials.filter((m) => m.category === "paper").map((m) => ({ name: m.name, size: m.paper_size })),
-    items: lib.materials
-      .filter((m) => m.category !== "paper")
-      .map((m) => ({ name: m.name, kind: m.category as "binding" | "extra" | "packaging" })),
+    papers: sheetsOf(lib).map((m) => ({ name: m.name, size: m.paper_size })),
+    items: itemsOf(lib).map((m) => ({ name: m.name, kind: m.category })),
     templates: templates.map((t) => ({ name: t.name, type: t.product_type, size: t.size })),
   };
 }

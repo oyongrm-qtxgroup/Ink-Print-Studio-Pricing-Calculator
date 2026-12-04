@@ -10,6 +10,9 @@ describe("sheet area in A4s", () => {
     expect(sheetAreaInA4("4R")).toBeCloseTo(0.2483, 4);
     expect(sheetAreaInA4("Letter")).toBeCloseTo(0.9672, 4);
     expect(sheetAreaInA4("13x19")).toBeCloseTo(2.555, 3);
+    // ATM size: the bank card and ID card, 85.6 x 54 mm.
+    expect(sheetAreaInA4("ATM")).toBeCloseTo(0.0741, 4);
+    expect(sheetAreaInA4("atm size")).toBeCloseTo(0.0741, 4);
   });
 
   it("reads typed sizes in inches, cm and mm", () => {
@@ -50,6 +53,13 @@ describe("how many pieces fit on a sheet", () => {
     // usually 10, which is why the number is only offered, never assumed.
     expect(piecesThatFit("3.5x2", "A4")).toBe(12);
     expect(piecesThatFit("A4", "A3")).toBe(2);
+  });
+
+  it("ATM-size cards fit ten to an A4", () => {
+    expect(sizeInMm("ATM")).toEqual([53.98, 85.6]);
+    expect(piecesThatFit("ATM", "A4")).toBe(10);
+    expect(piecesThatFit("ATM", "ATM")).toBe(1);
+    expect(piecesThatFit("ATM", "4R")).toBe(2);
   });
 
   it("one when it is the sheet, none when it is bigger", () => {

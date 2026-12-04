@@ -2,7 +2,15 @@
 import type { ColorMode, Delivery } from "./calc";
 import type { Coverage } from "./ink";
 
-export type Category = "paper" | "binding" | "extra" | "packaging";
+/**
+ * Kinds of material, as her price list groups them. Paper goes through the
+ * printer; specialty sheets (magnetic, PVC, PET) can too, once they have a
+ * sheet size; everything else is bought and used per piece. Extras holds
+ * whatever fits none of the others.
+ */
+export type Category = "paper" | "specialty" | "lamination" | "binding" | "packaging" | "extra";
+/** Every kind but paper: what a component part can be made of. */
+export type ItemCategory = Exclude<Category, "paper">;
 /** printed: paper through the printer; component: bought per piece; machine: time on a machine. */
 export type PartKind = "printed" | "component" | "machine";
 
@@ -28,6 +36,19 @@ export interface Material {
   category: Category;
   pack_price: number;
   pack_size: number;
+  /** The sheet size: always set on paper, set on a specialty sheet that goes through the printer, null otherwise. */
+  paper_size: string | null;
+}
+
+/**
+ * A material on her list that has no price yet. It shows on the Materials
+ * page to be priced, and nothing can use it until it has one, so no product is
+ * ever worked out from a made-up price.
+ */
+export interface MaterialToPrice {
+  id: string;
+  name: string;
+  category: Category;
   paper_size: string | null;
 }
 
@@ -176,7 +197,10 @@ export interface Order {
 
 export interface Library {
   settings: Settings | null;
+  /** Materials with a price: the only ones products, the AI and every sum use. */
   materials: Material[];
+  /** Materials on her list still waiting for a price (Materials page only). */
+  toPrice?: MaterialToPrice[];
   /** Every machine: printers, laminators, cutting machines and so on. */
   machines: Machine[];
   inks: Ink[];
@@ -201,11 +225,39 @@ export function otherMachinesOf(lib: Pick<Library, "machines">): Machine[] {
   return lib.machines.filter((m) => m.kind !== "printer");
 }
 
+/** In the order her price list shows them. */
 export const CATEGORY_LABEL: Record<Category, string> = {
-  paper: "Paper",
-  binding: "Binding",
-  extra: "Extras",
+  paper: "Paper & Stickers",
+  specialty: "Specialty Materials",
+  lamination: "Lamination & Finishing",
+  binding: "Binding & Accessories",
   packaging: "Packaging",
+  extra: "Extras",
 };
 
-export const PAPER_SIZES = ["A4", "A3", "A5", "A6", "Letter", "Legal", "4R", "13x19"] as const;
+/** Every kind but paper, in her price list's order. */
+export const ITEM_CATEGORIES: ItemCategory[] = ["specialty", "lamination", "binding", "packaging", "extra"];
+
+/** Kinds whose materials can be the sheet a printed part is printed on. */
+export const SHEET_CATEGORIES: Category[] = ["paper", "specialty"];
+
+/**
+ * Whether a material is a sheet that goes through the printer: any paper, and
+ * a specialty material (magnetic, PVC, PET sheet) once it has a sheet size.
+ */
+export function isSheet(m: Pick<Material, "category" | "paper_size">): boolean {
+  return m.category === "paper" || (m.category === "specialty" && !!m.paper_size?.trim());
+}
+
+/** The sheets a printed part can be printed on. */
+export function sheetsOf(lib: Pick<Library, "materials">): Material[] {
+  return lib.materials.filter(isSheet);
+}
+
+/** What a component part can be made of: everything but paper (a specialty sheet can be either). */
+export function itemsOf(lib: Pick<Library, "materials">): (Material & { category: ItemCategory })[] {
+  return lib.materials.filter((m): m is Material & { category: ItemCategory } => m.category !== "paper");
+}
+
+/** ATM is the bank card and ID size (85.6 x 54 mm): PVC cards and pre-cut card stock. */
+export const PAPER_SIZES = ["A4", "A3", "A5", "A6", "Letter", "Legal", "4R", "ATM", "13x19"] as const;

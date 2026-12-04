@@ -77,6 +77,29 @@ describe("sanitizeIdeas", () => {
     expect(i.recipe.parts[2]).toMatchObject({ material: "Clear OPP bag 4x6", new_material: null });
   });
 
+  it("keeps the kind it gives something to buy, and prints only on paper or a specialty sheet", () => {
+    const [i] = sanitizeIdeas(
+      {
+        ideas: [
+          idea({
+            parts: [
+              part({ material: "", new_material: { name: "Magnetic sheet A4", category: "specialty", paper_size: "A4", pack_hint: "pack of 10", where: "online shops" } }),
+              part({ material: "", new_material: { name: "Matte sticker paper", category: "binding", paper_size: null, pack_hint: "", where: "" } }),
+              part({ kind: "component", label: "Laminate", material: "", new_material: { name: "Cold laminating film - Matte", category: "lamination", paper_size: null, pack_hint: "", where: "" }, pieces_per_sheet: 0, print_minutes: 0, quantity: 1 }),
+              part({ kind: "component", label: "Box", material: "", new_material: { name: "Gift box", category: "paper", paper_size: "A4", pack_hint: "", where: "" }, pieces_per_sheet: 0, print_minutes: 0, quantity: 1 }),
+            ],
+          }),
+        ],
+      },
+      names,
+      6,
+    );
+    expect(i.recipe.parts[0].new_material).toMatchObject({ category: "specialty", paper_size: "A4" });
+    expect(i.recipe.parts[1].new_material).toMatchObject({ category: "paper", paper_size: "A4" });
+    expect(i.recipe.parts[2].new_material).toMatchObject({ category: "lamination", paper_size: null });
+    expect(i.recipe.parts[3].new_material).toMatchObject({ category: "extra", paper_size: null });
+  });
+
   it("leaves out a machine she does not have, and a printer it made up", () => {
     const [i] = sanitizeIdeas(
       { ideas: [idea({ parts: [part({ printer: "HP Smart Tank" }), part({ kind: "machine", label: "Cut", machine: "Cricut Maker 3", minutes: 2 }), part({ kind: "machine", label: "Laminate", machine: "a4 laminator", minutes: 0.5 })] })] },

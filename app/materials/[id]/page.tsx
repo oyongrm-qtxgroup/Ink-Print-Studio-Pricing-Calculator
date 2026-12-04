@@ -27,8 +27,11 @@ function MaterialEdit() {
   const back = materialsHref(parseFilter(params.get("show")));
   const category = params.get("category");
   const startCategory = (CATEGORY_ORDER as string[]).includes(category ?? "") ? (category as Category) : undefined;
-  const existing = id === "new" ? undefined : library.materials.find((m) => m.id === id);
-  const usedIn = existing ? products.filter((p) => p.parts.some((x) => x.material_id === existing.id)) : [];
+  const priced = id === "new" ? undefined : library.materials.find((m) => m.id === id);
+  // A material on her list with no price yet opens here to have its price added.
+  const waiting = id === "new" || priced ? undefined : library.toPrice?.find((m) => m.id === id);
+  const existing = priced ?? waiting;
+  const usedIn = priced ? products.filter((p) => p.parts.some((x) => x.material_id === priced.id)) : [];
   const [error, setError] = useState<string | null>(null);
 
   if (id !== "new" && !existing) {
@@ -42,11 +45,13 @@ function MaterialEdit() {
 
   return (
     <div className="app narrow">
-      <TopBar title={existing ? "Edit material" : "New material"} back={back} />
+      <TopBar title={waiting ? "Add its price" : existing ? "Edit material" : "New material"} back={back} />
       <div className="body">
+        {waiting && <p className="help">{waiting.name} is on your list without a price. Add what a pack costs and how many are in it, and products can use it.</p>}
         <MaterialForm
           key={existing?.id ?? "new"}
           initial={existing ?? (startCategory ? { category: startCategory } : undefined)}
+          submitLabel={waiting ? "Save price" : undefined}
           onSaved={async () => {
             await reload();
             router.push(back);

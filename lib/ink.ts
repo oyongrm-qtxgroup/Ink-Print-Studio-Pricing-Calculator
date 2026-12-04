@@ -45,6 +45,9 @@ const KNOWN_MM: Record<string, [number, number]> = {
   legal: [8.5 * MM_PER_IN, 14 * MM_PER_IN],
   long: [8.5 * MM_PER_IN, 13 * MM_PER_IN],
   "4r": [4 * MM_PER_IN, 6 * MM_PER_IN],
+  // Bank card and ID size (ISO/IEC 7810 ID-1), what print shops call "ATM size".
+  atm: [53.98, 85.6],
+  "atm size": [53.98, 85.6],
   "13x19": [13 * MM_PER_IN, 19 * MM_PER_IN],
 };
 

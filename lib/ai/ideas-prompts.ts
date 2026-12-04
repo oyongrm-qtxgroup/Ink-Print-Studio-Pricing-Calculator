@@ -6,6 +6,7 @@ import { minutesLabel, type AskBrief, type DrawingKind, type Idea, type IdeaStep
 import { applyChanges, daysBetween, shortDate, type Occurrence, type SeasonChange } from "../seasons";
 import type { SvgFrame } from "./svg";
 import type { ShopNames } from "./ideas-schema";
+import { CATEGORY_LABEL, ITEM_CATEGORIES } from "../types";
 
 export const SHOP_NAME = "Ink & Print Studio";
 
@@ -36,12 +37,10 @@ function list(lines: string[]): string {
 
 /** Her shop, by name only. */
 export function shopText(n: ShopNames): string {
-  const kinds = { binding: "Binding", extra: "Extras", packaging: "Packaging" } as const;
   const bySize = new Map<string, string[]>();
   for (const p of n.papers) bySize.set(p.size ?? "Other size", [...(bySize.get(p.size ?? "Other size") ?? []), p.name]);
   const papers = [...bySize.entries()].map(([size, names]) => `${size} papers:\n${list(names)}`).join("\n\n") || "- (none yet)";
-  const items = (["binding", "extra", "packaging"] as const)
-    .map((k) => `${kinds[k]}:\n${list(n.items.filter((i) => i.kind === k).map((i) => i.name))}`)
+  const items = ITEM_CATEGORIES.map((k) => `${CATEGORY_LABEL[k]}:\n${list(n.items.filter((i) => i.kind === k).map((i) => i.name))}`)
     .join("\n\n");
   return `HER SHOP
 Names below are copied exactly into material, printer and machine. Each line is one name.
@@ -52,7 +51,7 @@ ${list(n.printers)}
 OTHER MACHINES
 ${list(n.machines.map((m) => m.name))}
 
-PAPERS (for printed parts)
+PAPERS AND PRINTABLE SHEETS (for printed parts)
 ${papers}
 
 ITEMS (for component parts)

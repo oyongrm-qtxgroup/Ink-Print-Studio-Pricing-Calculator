@@ -2,7 +2,20 @@
 // to the signed-in user's own rows, so no user_id filters are needed here.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { piecesPerSheetOf } from "./recipe";
-import type { AiField, Ink, InkRate, Library, Machine, Material, Order, Part, Product, Settings } from "./types";
+import {
+  SHEET_CATEGORIES,
+  type AiField,
+  type Ink,
+  type InkRate,
+  type Library,
+  type Machine,
+  type Material,
+  type MaterialToPrice,
+  type Order,
+  type Part,
+  type Product,
+  type Settings,
+} from "./types";
 
 export const PHOTO_BUCKET = "product-photos";
 
@@ -23,6 +36,7 @@ export async function loadLibrary(sb: SupabaseClient): Promise<Library> {
     sb.from("ink_rates").select("id,printer_id,paper_size,color_mode,cost_per_side").order("paper_size"),
   ]);
   const s = check(settings) as Settings | null;
+  const { priced, toPrice } = splitMaterials(check(materials) as MaterialRow[]);
   return {
     settings: s
       ? {
@@ -37,7 +51,8 @@ export async function loadLibrary(sb: SupabaseClient): Promise<Library> {
           ai_monthly_limit: n(s.ai_monthly_limit),
         }
       : null,
-    materials: (check(materials) as Material[]).map((m) => ({ ...m, pack_price: Number(m.pack_price), pack_size: Number(m.pack_size) })),
+    materials: priced,
+    toPrice,
     machines: (check(machines) as Machine[]).map((p) => ({
       ...p,
       kind: p.kind ?? "printer",
@@ -51,6 +66,35 @@ export async function loadLibrary(sb: SupabaseClient): Promise<Library> {
     inks: (check(inks) as Ink[]).map((i) => ({ ...i, bottle_price: Number(i.bottle_price), bottle_ml: Number(i.bottle_ml) })),
     inkRates: (check(inkRates) as InkRate[]).map((r) => ({ ...r, cost_per_side: Number(r.cost_per_side) })),
   };
+}
+
+/** A materials row as stored: a material on her list has no pack price or size until she prices it. */
+export interface MaterialRow {
+  id: string;
+  name: string;
+  category: Material["category"];
+  pack_price: number | string | null;
+  pack_size: number | string | null;
+  paper_size: string | null;
+}
+
+/**
+ * Priced materials, which everything uses, apart from the ones still waiting
+ * for a price, which only the Materials page shows.
+ */
+export function splitMaterials(rows: MaterialRow[]): { priced: Material[]; toPrice: MaterialToPrice[] } {
+  const priced: Material[] = [];
+  const toPrice: MaterialToPrice[] = [];
+  for (const m of rows) {
+    const price = n(m.pack_price);
+    const size = n(m.pack_size);
+    if (price === null || size === null || !(size > 0)) {
+      toPrice.push({ id: m.id, name: m.name, category: m.category, paper_size: m.paper_size });
+    } else {
+      priced.push({ id: m.id, name: m.name, category: m.category, pack_price: price, pack_size: size, paper_size: m.paper_size });
+    }
+  }
+  return { priced, toPrice };
 }
 
 interface PartRow {
@@ -177,7 +221,8 @@ export async function saveMaterial(sb: SupabaseClient, m: Omit<Material, "id"> &
     category: m.category,
     pack_price: m.pack_price,
     pack_size: m.pack_size,
-    paper_size: m.category === "paper" ? m.paper_size : null,
+    // Paper always has a sheet size; a specialty sheet keeps one when it goes through the printer.
+    paper_size: SHEET_CATEGORIES.includes(m.category) ? m.paper_size?.trim() || null : null,
   };
   const res = m.id
     ? await sb.from("materials").update(row).eq("id", m.id).select().single()

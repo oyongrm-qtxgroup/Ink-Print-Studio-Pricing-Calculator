@@ -31,6 +31,30 @@ electricity rate from your bill), your first paper (pack price and sheets in the
 pack) and your first printer (its ink bottles, what you paid for it and the
 years you expect to use it). Nothing is pre-filled with made-up prices.
 
+**Materials, by kind.** The Materials tab groups everything the way her price
+list does: **Paper & Stickers**, **Specialty Materials** (magnetic, PVC and PET
+sheets, sintra board), **Lamination & Finishing**, **Binding & Accessories**,
+**Packaging**, and **Extras** for anything that fits none of them. Each kind has
+its own pill at the top and its own color on every row.
+
+**Materials still to price.** A material can be on the list before it has a
+price. It shows under its kind, greyed, with an **Add price** tag, and a line at
+the top says how many are waiting. Tap one, type the pack price and how many are
+in the pack, and **Save price**. Until then no product, idea or sum uses it, so
+nothing is ever worked out from a made-up price. One she does not stock can be
+deleted from the same screen.
+
+**Specialty sheets that go through the printer.** A specialty material asks
+**Printed on?** Magnetic, PVC and PET sheets say **Yes, it goes through the
+printer** and pick their sheet size; printed parts can then use them as their
+sheet, with ink worked out from that size, just like paper. Sintra board and the
+like say **No** and are used per piece.
+
+**Paper sizes.** A4, A3, A5, A6, Letter, Legal, 4R, **ATM** (the bank card and
+ID size, 85.6 x 54 mm) and 13x19 are one tap; **Other** takes any size typed in
+inches, cm or mm. ATM works everywhere a size does: a product of ATM size on A4
+sheets is offered 10 to a sheet.
+
 **Machines.** Printers, laminators, cutting machines (Cricut and the like),
 heat presses and anything else go under Materials → **+ Machine**. Each one has
 what you paid, the years you expect to use it, and its power in watts (from its
@@ -249,6 +273,7 @@ npm test            # calculator and validation unit tests
 npm run build
 npm run e2e         # browser tests at 390 px (needs a fresh Supabase project)
 npx playwright test e2e/ideas.spec.ts   # Season Studio, database and AI faked
+npx playwright test e2e/materials.spec.ts   # material kinds and prices to add, database faked
 ```
 
 `e2e/ideas.spec.ts` fakes Supabase and the AI routes in the browser, on a
@@ -285,7 +310,18 @@ screen again.
 ## Database
 
 Migrations live in `supabase/migrations`. `scripts/sb-query.mjs` applies SQL
-through the Supabase Management API. The `printers` table holds every machine
+through the Supabase Management API (in a cloud session, run it with
+`NODE_USE_ENV_PROXY=1` so Node goes through the session's proxy).
+
+Material kinds and materials waiting for a price come from
+`20261204010000_material_kinds.sql`: it widens the kinds and lets pack price and
+pack size be empty together. Her December 2026 price list is a one-time data
+script, `scripts/price-list-2026-12.sql`: it moves the laminating film, eyelets
+and PVC out of Extras and lists the rest of the price list without prices. Run
+it only after the app that knows these kinds is live (an older app would show
+those rows wrongly), with
+`node scripts/sb-query.mjs scripts/price-list-2026-12.sql`. Running it twice
+changes nothing. The `printers` table holds every machine
 (column `kind`); ink bottles are in `inks`. Every migration is additive, so it
 can be applied before the matching app is deployed.
 

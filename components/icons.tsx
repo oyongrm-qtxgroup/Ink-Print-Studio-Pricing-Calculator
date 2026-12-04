@@ -60,6 +60,18 @@ const PATHS = {
       <path d="M5 7v12.5A1.5 1.5 0 0 0 6.5 21H15" />
     </>
   ),
+  specialty: (
+    <>
+      <path d="M12 3l9 4.5-9 4.5-9-4.5z" />
+      <path d="M3 12l9 4.5 9-4.5M3 16.5l9 4.5 9-4.5" />
+    </>
+  ),
+  lamination: (
+    <>
+      <rect x="5" y="3" width="14" height="18" rx="1.5" />
+      <path d="M8.5 10.5l4-4M8.5 15.5l9-9" />
+    </>
+  ),
   binding: (
     <>
       <rect x="7" y="4" width="13" height="17" rx="1.5" />
@@ -204,9 +216,11 @@ export function Icon({ name, size = 24, strokeWidth = 1.75 }: { name: IconName; 
 /** The glyph for each kind of material. */
 export const CATEGORY_ICON: Record<Category, IconName> = {
   paper: "paper",
+  specialty: "specialty",
+  lamination: "lamination",
   binding: "binding",
-  extra: "extra",
   packaging: "packaging",
+  extra: "extra",
 };
 
 /** The glyph for each kind of machine. */

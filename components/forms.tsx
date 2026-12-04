@@ -61,6 +61,16 @@ export function SizeChips({
   );
 }
 
+/** What a new material's name might look like, by kind. */
+const NAME_EXAMPLE: Record<Category, string> = {
+  paper: "e.g. Gloss paper 200gsm A3",
+  specialty: "e.g. Magnetic sheet A4",
+  lamination: "e.g. Laminating film - 250 microns",
+  binding: "e.g. Wire-o 3:1, white",
+  packaging: "e.g. OPP plastic 4x6",
+  extra: "e.g. Satin ribbon 1 cm, red",
+};
+
 export function MaterialForm({
   initial,
   fixedCategory,
@@ -72,18 +82,21 @@ export function MaterialForm({
   onSaved: (m: Material) => void;
   submitLabel?: string;
 }) {
-  const { sb } = useApp();
+  const { sb, library } = useApp();
   const [name, setName] = useState(initial?.name ?? "");
   const [category, setCategory] = useState<Category | null>(fixedCategory ?? initial?.category ?? null);
   const [paperSize, setPaperSize] = useState<string | null>(initial?.paper_size ?? null);
+  // A specialty material goes through the printer (and so needs a sheet size) only when she says so.
+  const [printedOn, setPrintedOn] = useState<boolean>(!!initial?.paper_size);
   const [packPrice, setPackPrice] = useState<number | null>(initial?.pack_price ?? null);
   const [packSize, setPackSize] = useState<number | null>(initial?.pack_size ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const isPaper = category === "paper";
-  const unitWord = isPaper ? "sheet" : "piece";
-  const ready = name.trim() && category && packPrice != null && packSize && packSize > 0 && (!isPaper || paperSize?.trim());
+  // Paper always has a sheet size; a specialty sheet has one when it is printed on.
+  const hasSize = category === "paper" || (category === "specialty" && printedOn);
+  const unitWord = hasSize ? "sheet" : "piece";
+  const ready = name.trim() && category && packPrice != null && packSize && packSize > 0 && (!hasSize || paperSize?.trim());
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -91,13 +104,15 @@ export function MaterialForm({
     setBusy(true);
     setError(null);
     try {
+      // A material on her list still waiting for a price gets this price, rather than a second one of the same name.
+      const waiting = initial?.id ? undefined : library?.toPrice?.find((t) => norm(t.name) === norm(name));
       const m = await saveMaterial(sb, {
-        id: initial?.id,
+        id: initial?.id ?? waiting?.id,
         name,
         category: category!,
         pack_price: packPrice!,
         pack_size: packSize!,
-        paper_size: isPaper ? paperSize!.trim() : null,
+        paper_size: hasSize ? paperSize!.trim() : null,
       });
       onSaved(m);
     } catch (err) {
@@ -117,7 +132,7 @@ export function MaterialForm({
           <input
             id="mat-name"
             name="material-name"
-            placeholder={isPaper ? "e.g. Gloss paper 200gsm A3" : "e.g. Wire-o 3:1, white"}
+            placeholder={NAME_EXAMPLE[category ?? "binding"]}
             value={name}
             onChange={(e) => setName(e.target.value)}
             maxLength={120}
@@ -137,14 +152,32 @@ export function MaterialForm({
           </div>
         </div>
       )}
-      {isPaper && <SizeChips value={paperSize} onChange={setPaperSize} />}
+      {category === "specialty" && (
+        <div className="field">
+          <span className="label">Printed on?</span>
+          <div className="chips">
+            <Chip on={printedOn} onClick={() => setPrintedOn(true)}>
+              Yes, it goes through the printer
+            </Chip>
+            <Chip on={!printedOn} onClick={() => setPrintedOn(false)}>
+              No
+            </Chip>
+          </div>
+          <span className="help">
+            {printedOn
+              ? "Printed parts can use it as their sheet, with ink worked out from its size."
+              : "Used as it is, like a board or a backing. Printed sheets (magnetic, PVC, PET) say yes."}
+          </span>
+        </div>
+      )}
+      {hasSize && <SizeChips label={category === "paper" ? "Paper size" : "Sheet size"} value={paperSize} onChange={setPaperSize} />}
       <AmountInput label="Pack price" prefix="₱" value={packPrice} onChange={setPackPrice} placeholder="0.00" name="pack-price" />
       <div className="field">
         <AmountInput
-          label={isPaper ? "Sheets in the pack" : "Pieces in the pack"}
+          label={hasSize ? "Sheets in the pack" : "Pieces in the pack"}
           value={packSize}
           onChange={setPackSize}
-          suffix={isPaper ? "sheets" : "pieces"}
+          suffix={hasSize ? "sheets" : "pieces"}
           decimals={3}
           name="pack-size"
         />

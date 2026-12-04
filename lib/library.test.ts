@@ -32,13 +32,31 @@ describe("Materials filter pills", () => {
   it("counts the rows each pill shows, in order", () => {
     expect(libraryGroups(lib).map((g) => [g.label, g.count])).toEqual([
       ["All", 11], // 5 materials + 2 machines + 4 shop rows
-      ["Paper", 3],
-      ["Binding", 1],
-      ["Extras", 0], // still shown, so the row of pills never jumps
+      ["Paper & Stickers", 3],
+      ["Specialty Materials", 0], // still shown, so the row of pills never jumps
+      ["Lamination & Finishing", 0],
+      ["Binding & Accessories", 1],
       ["Packaging", 1],
+      ["Extras", 0],
       ["Machines", 2],
       ["Shop costs", 4],
     ]);
+  });
+
+  it("counts the materials still waiting for a price under their kind", () => {
+    const withList = {
+      ...lib,
+      toPrice: [
+        { id: "mag", name: "Magnetic Sheet", category: "specialty" as const, paper_size: null },
+        { id: "cold", name: "Cold Laminating Film - Matte", category: "lamination" as const, paper_size: null },
+        { id: "rc", name: "RC Photo Paper", category: "paper" as const, paper_size: null },
+      ],
+    };
+    const count = (key: string) => libraryGroups(withList).find((g) => g.key === key)!.count;
+    expect(count("all")).toBe(14);
+    expect(count("paper")).toBe(4);
+    expect(count("specialty")).toBe(1);
+    expect(count("lamination")).toBe(1);
   });
 
   it("All is the sum of the other pills", () => {
@@ -54,7 +72,7 @@ describe("Materials filter pills", () => {
   });
 
   it("an empty library still shows every pill", () => {
-    expect(libraryGroups({ materials: [], machines: [] }).map((g) => g.count)).toEqual([3, 0, 0, 0, 0, 0, 3]);
+    expect(libraryGroups({ materials: [], machines: [] }).map((g) => g.count)).toEqual([3, 0, 0, 0, 0, 0, 0, 0, 3]);
   });
 });
 
