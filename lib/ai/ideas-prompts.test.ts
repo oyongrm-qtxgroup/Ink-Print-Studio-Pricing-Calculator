@@ -41,6 +41,9 @@ describe("what the model is told", () => {
     const t = shopText(names);
     expect(t).toContain("A4 papers:\n- Sticker paper glossy A4");
     expect(t).toContain("Packaging:\n- Clear OPP bag 4x6");
+    // Every kind of her price list has its own heading, empty ones included.
+    expect(t).toContain("Lamination & Finishing:\n- (none yet)");
+    expect(t).toContain("Specialty Materials:\n");
     expect(t).toContain("OTHER MACHINES\n- A4 laminator");
     expect(t).toContain("- Wall calendar A3: 120");
     expect(t).not.toMatch(/₱/);

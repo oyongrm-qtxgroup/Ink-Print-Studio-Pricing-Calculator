@@ -1,6 +1,7 @@
 // What the vision model is allowed to return. No field carries a price or cost:
 // the model only describes the product; all money comes from the library.
 import { z } from "zod";
+import type { ItemCategory } from "../types";
 
 export const Confidence = z.enum(["high", "medium", "low"]);
 
@@ -41,7 +42,7 @@ export type ModelPart = z.infer<typeof ModelPart>;
 /** What the server sends the model about the library: names only, never prices. */
 export interface LibraryNames {
   papers: { name: string; size: string | null }[];
-  items: { name: string; kind: "binding" | "extra" | "packaging" }[];
+  items: { name: string; kind: ItemCategory }[];
   templates: { name: string; type: string | null; size: string | null }[];
 }
 

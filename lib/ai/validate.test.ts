@@ -124,6 +124,25 @@ describe("sanitizeModelDraft", () => {
   });
 });
 
+describe("the library as the model sees it", () => {
+  it("offers printable specialty sheets for printed parts, and every non-paper kind for components", () => {
+    const more: Library = {
+      ...lib,
+      materials: [
+        ...lib.materials,
+        { id: "mag", name: "Magnetic Sheet A4", category: "specialty", pack_price: 300, pack_size: 10, paper_size: "A4" },
+        { id: "sintra", name: "Sintra Board - 3 mm", category: "specialty", pack_price: 150, pack_size: 1, paper_size: null },
+        { id: "film", name: "Laminating Film - 125 microns", category: "lamination", pack_price: 480, pack_size: 100, paper_size: null },
+      ],
+    };
+    const n = libraryNames(more, []);
+    expect(n.papers.map((p) => p.name)).toEqual(["Cover paper 250gsm A3", "Gloss paper 200gsm A3", "Magnetic Sheet A4"]);
+    expect(n.items).toContainEqual({ name: "Laminating Film - 125 microns", kind: "lamination" });
+    expect(n.items).toContainEqual({ name: "Sintra Board - 3 mm", kind: "specialty" });
+    expect(n.items).toContainEqual({ name: "Magnetic Sheet A4", kind: "specialty" });
+  });
+});
+
 describe("buildDraft", () => {
   const { draft: clean, dropped } = sanitizeModelDraft(reply, libraryNames(lib, [template]));
 

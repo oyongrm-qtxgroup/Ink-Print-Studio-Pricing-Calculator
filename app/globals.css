@@ -1,7 +1,8 @@
 /* Ink Print Studio — the printer's color bar.
    Every kind of thing in her library has a process color: paper cyan, binding
-   magenta, extras yellow, packaging black (key), machines the registration
-   mark, shop costs plain paper. It shows on the filter pills, the tile on each
+   magenta, extras yellow, packaging black (key), and two overprints, specialty
+   violet (cyan over magenta) and lamination green (cyan over yellow); machines
+   the registration mark, shop costs plain paper. It shows on the filter pills, the tile on each
    row and the head of each part; everything else stays quiet.
    Sizes are for a real phone (~390px); every tap target is at least 44px. */
 
@@ -27,6 +28,13 @@
   --y-tint: #FFF3C4;
   --k: #17191D;
   --k-tint: #E8EAED;
+  /* Overprints: cyan over magenta (specialty), cyan over yellow (lamination). */
+  --violet: #5B3FD6;
+  --violet-ink: #4A2FC0;
+  --violet-tint: #ECE8FC;
+  --green: #0E9F6E;
+  --green-ink: #0A7A55;
+  --green-tint: #DCF5EB;
   --magenta: #C8106E;
   --magenta-tint: #FBE5F0;
   --good: #187545;
@@ -54,6 +62,7 @@
     --cyan: #4CC3E6; --cyan-tint: #12313C; --on-accent: #0B1217;
     --c: #4CC3E6; --c-ink: #4CC3E6; --m: #FF6FB0; --m-ink: #FF8EC2; --m-tint: #3A1528;
     --y: #F2C94C; --y-ink: #F2C94C; --y-tint: #3A3010; --k: #ECEFF3; --k-tint: #2A313B;
+    --violet: #A996FF; --violet-ink: #B9A9FF; --violet-tint: #261F45; --green: #4FD1A0; --green-ink: #5FDBAA; --green-tint: #10302A;
     --magenta: #FF6FB0; --magenta-tint: #3A1528;
     --good: #58D08F; --good-tint: #12301F; --warn: #F0B84A; --warn-line: #C99A3C; --warn-tint: #33270E;
     --bad: #FF8A80; --bad-tint: #3A1614;
@@ -66,6 +75,7 @@
   --cyan: #4CC3E6; --cyan-tint: #12313C; --on-accent: #0B1217;
   --c: #4CC3E6; --c-ink: #4CC3E6; --m: #FF6FB0; --m-ink: #FF8EC2; --m-tint: #3A1528;
   --y: #F2C94C; --y-ink: #F2C94C; --y-tint: #3A3010; --k: #ECEFF3; --k-tint: #2A313B;
+  --violet: #A996FF; --violet-ink: #B9A9FF; --violet-tint: #261F45; --green: #4FD1A0; --green-ink: #5FDBAA; --green-tint: #10302A;
   --magenta: #FF6FB0; --magenta-tint: #3A1528;
   --good: #58D08F; --good-tint: #12301F; --warn: #F0B84A; --warn-line: #C99A3C; --warn-tint: #33270E;
   --bad: #FF8A80; --bad-tint: #3A1614;
@@ -221,6 +231,8 @@ a.link-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .swatch.sm { width: 10px; height: 10px; border-radius: 2px; }
 .swatch.md { width: 12px; height: 12px; }
 .swatch.paper { background: var(--c); }
+.swatch.specialty { background: var(--violet); }
+.swatch.lamination { background: var(--green); }
 .swatch.binding { background: var(--m); }
 .swatch.extra { background: var(--y); }
 .swatch.packaging { background: var(--k); }
@@ -239,11 +251,18 @@ a.link-btn { display: inline-flex; align-items: center; text-decoration: none; }
 }
 .tile.sm { width: 32px; height: 32px; border-radius: 8px; }
 .tile.paper { background: var(--cyan-tint); color: var(--c-ink); }
+.tile.specialty { background: var(--violet-tint); color: var(--violet-ink); }
+.tile.lamination { background: var(--green-tint); color: var(--green-ink); }
 .tile.binding { background: var(--m-tint); color: var(--m-ink); }
 .tile.extra { background: var(--y-tint); color: var(--y-ink); }
 .tile.packaging { background: var(--k-tint); color: var(--k); }
 .tile.machines { border: 1.5px solid var(--k); color: var(--k); }
 .tile.shop { background: var(--paper); color: var(--ink-2); }
+
+/* A material on her list still waiting for a price: quieter, with a dashed tag to tap. */
+.item.to-price .nm { color: var(--ink-2); }
+.item.to-price .tile { opacity: 0.7; }
+.pill.add-price { background: transparent; color: var(--cyan); border: 1.5px dashed var(--cyan); font-size: 13px; padding: 3px 10px; }
 
 /* ---------- pills ---------- */
 .pill { display: inline-block; font-size: 14px; font-weight: 600; padding: 4px 11px; border-radius: 999px; white-space: nowrap; font-variant-numeric: tabular-nums; }

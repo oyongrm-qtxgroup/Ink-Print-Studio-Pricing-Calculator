@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useReady } from "@/components/AppProvider";
 import { CostBar, Drawing, NotReady, Palette, postAi, PriceLadder, Thinking, TimeBar, Timeline } from "@/components/ideas";
 import { MaterialForm } from "@/components/forms";
-import { Icon } from "@/components/icons";
+import { CATEGORY_ICON, Icon } from "@/components/icons";
 import { ErrorText, MarginPill, Screen, Sheet, Spinner, Stepper, Tabs, Tile, TopBar } from "@/components/ui";
 import type { DrawResponse, KitResponse } from "@/lib/ai/ideas-schema";
 import { SHOP_NAME } from "@/lib/ai/ideas-prompts";
@@ -490,8 +490,6 @@ function IdeaView() {
   );
 }
 
-const KIND_TILE = { paper: "paper", binding: "binding", extra: "extra", packaging: "packaging" } as const;
-
 function RecipeRow({ part, have }: { part: IdeaPart; have: boolean }) {
   const { library } = useReady();
   if (part.kind === "machine") {
@@ -516,7 +514,7 @@ function RecipeRow({ part, have }: { part: IdeaPart; have: boolean }) {
       : `${part.quantity ?? 1} each`;
   return (
     <li>
-      <Tile kind={KIND_TILE[category]} icon={category === "paper" ? "paper" : category} small />
+      <Tile kind={category} icon={CATEGORY_ICON[category] ?? "extra"} small />
       <div>
         <b>{part.label}</b>
         <small>

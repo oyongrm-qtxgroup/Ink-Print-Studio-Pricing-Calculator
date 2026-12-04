@@ -10,7 +10,7 @@ import { money, peso, rate, shopOverheadPerMinute } from "@/lib/calc";
 import { pricePerMl } from "@/lib/ink";
 import { CATEGORY_ORDER, FILTER_LABEL, libraryGroups, materialsHref, parseFilter, withFilter, type LibraryFilter } from "@/lib/library";
 import { inksOf, machineMonthlyWear, machinesWearPerMonth, materialUnitPrice, printerWear } from "@/lib/recipe";
-import { CATEGORY_LABEL, MACHINE_KIND_LABEL, type Machine } from "@/lib/types";
+import { CATEGORY_LABEL, isSheet, MACHINE_KIND_LABEL, type Machine } from "@/lib/types";
 
 export default function MaterialsPage() {
   return (
@@ -29,7 +29,8 @@ function Materials() {
   const router = useRouter();
   const filter = parseFilter(useSearchParams().get("show"));
   const s = library.settings!;
-  const total = library.materials.length + library.machines.length;
+  const toPrice = library.toPrice ?? [];
+  const total = library.materials.length + toPrice.length + library.machines.length;
   const wearMonth = machinesWearPerMonth(library);
   const machines = [...library.machines].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.name.localeCompare(b.name));
   const groups = libraryGroups(library);
@@ -78,11 +79,21 @@ function Materials() {
           </div>
         )}
 
+        {toPrice.length > 0 && (filter === "all" || toPrice.some((t) => t.category === filter)) && (
+          <p className="help" data-testid="to-price-note">
+            {(() => {
+              const n = filter === "all" ? toPrice.length : toPrice.filter((t) => t.category === filter).length;
+              return `${n} ${n === 1 ? "material is" : "materials are"} waiting for a price. Tap one to add its pack price; products can use it once it has one.`;
+            })()}
+          </p>
+        )}
+
         <div className="sections">
         {CATEGORY_ORDER.map((cat) => {
           if (!shows(cat)) return null;
           const items = library.materials.filter((m) => m.category === cat);
-          if (!items.length) {
+          const waiting = toPrice.filter((m) => m.category === cat);
+          if (!items.length && !waiting.length) {
             // In All, empty kinds are left out; on their own pill they say what to add.
             if (filter === "all") return null;
             return (
@@ -109,12 +120,24 @@ function Materials() {
                     <div>
                       <span className="nm">{m.name}</span>
                       <small>
-                        {m.category === "paper" ? `${m.paper_size}, ` : ""}
+                        {isSheet(m) ? `${m.paper_size}, ` : ""}
                         {money(m.pack_size).replace(/\.00$/, "")} in a pack for {peso(m.pack_price)}
                       </small>
                     </div>
                     <span className="price">
-                      <b>{peso(materialUnitPrice(m))}</b> <small>{m.category === "paper" ? "a sheet" : "each"}</small>
+                      <b>{peso(materialUnitPrice(m))}</b> <small>{isSheet(m) ? "a sheet" : "each"}</small>
+                    </span>
+                  </Link>
+                ))}
+                {waiting.map((m) => (
+                  <Link key={m.id} href={withFilter(`/materials/${m.id}`, filter)} className="item tiled to-price" data-testid="to-price">
+                    <Tile kind={cat} icon={CATEGORY_ICON[cat]} />
+                    <div>
+                      <span className="nm">{m.name}</span>
+                      <small>{m.paper_size ? `${m.paper_size}, no price yet` : "No price yet"}</small>
+                    </div>
+                    <span className="price">
+                      <span className="pill add-price">Add price</span>
                     </span>
                   </Link>
                 ))}

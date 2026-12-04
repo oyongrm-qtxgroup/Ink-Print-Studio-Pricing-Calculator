@@ -9,9 +9,12 @@ import { COVERAGE_HELP, COVERAGE_LABEL, piecesThatFit, type Coverage } from "@/l
 import { defaultPrinterFor, missingFor, newMachinePart, newPart, norm, piecesPerSheetOf, sheetYield, type Missing } from "@/lib/recipe";
 import {
   CATEGORY_LABEL,
+  isSheet,
+  itemsOf,
   MACHINE_KIND_LABEL,
   otherMachinesOf,
   printersOf,
+  sheetsOf,
   type AiField,
   type Category,
   type Library,
@@ -62,8 +65,9 @@ export function PartsStep({
   /** The printed part a new printer is being added for. */
   const [addingPrinterFor, setAddingPrinterFor] = useState<string | null>(null);
   const gaps = partsGaps(p, library);
-  const papers = library.materials.filter((m) => m.category === "paper");
-  const others = library.materials.filter((m) => m.category !== "paper");
+  // Printed parts: paper, and specialty sheets that go through the printer. Other parts: anything but paper.
+  const papers = sheetsOf(library);
+  const others = itemsOf(library);
   const printed = p.parts.filter((x) => x.kind === "printed");
   const components = p.parts.filter((x) => x.kind === "component");
   const machineParts = p.parts.filter((x) => x.kind === "machine");
@@ -423,9 +427,11 @@ export function PartsStep({
       <section className="part" aria-label="Binding and extras">
         <div className="part-head" style={{ justifyContent: "flex-start" }}>
           <span className="row" style={{ gap: 3 }} aria-hidden="true">
+            <Swatch kind="specialty" size="md" />
+            <Swatch kind="lamination" size="md" />
             <Swatch kind="binding" size="md" />
-            <Swatch kind="extra" size="md" />
             <Swatch kind="packaging" size="md" />
+            <Swatch kind="extra" size="md" />
           </span>
           <span className="part-title">Binding and extras</span>
         </div>
@@ -664,7 +670,7 @@ export function PartsStep({
             onSaved={async (m) => {
               await reload();
               if (adding.partKey) setPart(adding.partKey, { material_id: m.id, ...(adding.kind === "component" ? { label: m.name } : {}) }, ["material_id"]);
-              else if (m.category === "paper")
+              else if (isSheet(m))
                 addPart({ ...newPart("printed", "Printed sheet"), material_id: m.id, sides: 1, color_mode: "color", printer_id: defaultPrinterFor(p, library) });
               else addPart({ ...newPart("component", m.name), material_id: m.id, quantity: 1 });
               setAdding(null);

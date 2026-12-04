@@ -3,6 +3,7 @@
 // server environment variable and never reaches the browser.
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { CATEGORY_LABEL, ITEM_CATEGORIES } from "../types";
 import { ModelDraft, type DraftUsage, type LibraryNames } from "./schema";
 
 export const DEFAULT_MODEL = "claude-sonnet-5-5";
@@ -41,15 +42,13 @@ function libraryText(names: LibraryNames): string {
   const paperGroups = [...group(names.papers, (p) => p.size ?? "Other size").entries()]
     .map(([size, list]) => `${size} papers:\n${lines(list.map((p) => p.name))}`)
     .join("\n\n");
-  const kindTitle = { binding: "Binding", extra: "Extras", packaging: "Packaging" } as const;
-  const itemGroups = (["binding", "extra", "packaging"] as const)
-    .map((k) => `${kindTitle[k]}:\n${lines(names.items.filter((i) => i.kind === k).map((i) => i.name))}`)
+  const itemGroups = ITEM_CATEGORIES.map((k) => `${CATEGORY_LABEL[k]}:\n${lines(names.items.filter((i) => i.kind === k).map((i) => i.name))}`)
     .join("\n\n");
   const templates = lines(names.templates.map((t) => t.name));
 
   return `Her price library. candidate_items must be copied exactly from the names below, one name per item, without the heading.
 
-PAPERS (for printed parts)
+PAPERS AND PRINTABLE SHEETS (for printed parts)
 ${paperGroups || "- (none yet)"}
 
 ITEMS (for component parts)

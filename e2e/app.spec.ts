@@ -131,7 +131,7 @@ test("first run: create the account and finish the guided setup", async () => {
 
   // Filter pills with counts: 1 paper, 1 printer, and 3 shop costs (no machine wears over years yet)
   const show = page.getByRole("group", { name: "Show" });
-  for (const name of ["All 5", "Paper 1", "Binding 0", "Extras 0", "Packaging 0", "Machines 1", "Shop costs 3"]) {
+  for (const name of ["All 5", "Paper & Stickers 1", "Specialty Materials 0", "Lamination & Finishing 0", "Binding & Accessories 0", "Packaging 0", "Extras 0", "Machines 1", "Shop costs 3"]) {
     await expect(show.getByRole("button", { name, exact: true })).toBeVisible();
   }
   // a kind with nothing in it says what to add
@@ -144,8 +144,8 @@ test("first run: create the account and finish the guided setup", async () => {
 });
 
 test("add a product by hand, with no photos and no AI", async () => {
-  await addMaterial("Gloss paper 200gsm A3", "Paper", "650", "100", "A3");
-  await addMaterial("Wire-o and hanger", "Binding", "600", "50");
+  await addMaterial("Gloss paper 200gsm A3", "Paper & Stickers", "650", "100", "A3");
+  await addMaterial("Wire-o and hanger", "Binding & Accessories", "600", "50");
   await addMaterial("Backing board", "Extras", "200", "25");
   await addMaterial("Sleeve", "Packaging", "500", "100");
   await expect(page.getByText("₱12.00 each")).toBeVisible();
@@ -580,13 +580,13 @@ test("materials: filter pills by kind, with counts", async () => {
   await page.goto("/materials");
   const show = page.getByRole("group", { name: "Show" });
   // 2 papers, 1 binding, 1 extra, 1 packaging, 3 machines, 4 shop costs (machine wear now counts)
-  for (const name of ["All 12", "Paper 2", "Binding 1", "Extras 1", "Packaging 1", "Machines 3", "Shop costs 4"]) {
+  for (const name of ["All 12", "Paper & Stickers 2", "Specialty Materials 0", "Lamination & Finishing 0", "Binding & Accessories 1", "Packaging 1", "Extras 1", "Machines 3", "Shop costs 4"]) {
     await expect(show.getByRole("button", { name, exact: true })).toBeVisible();
   }
   await expect(show.getByRole("button", { name: "All 12", exact: true })).toHaveAttribute("aria-pressed", "true");
 
   // Paper only
-  await show.getByRole("button", { name: "Paper 2", exact: true }).click();
+  await show.getByRole("button", { name: "Paper & Stickers 2", exact: true }).click();
   await expect(page).toHaveURL(/\/materials\?show=paper$/);
   await expect(page.getByText("Gloss paper 200gsm A3", { exact: true })).toBeVisible();
   await expect(page.getByText("Wire-o and hanger", { exact: true })).toHaveCount(0);
@@ -599,11 +599,11 @@ test("materials: filter pills by kind, with counts", async () => {
   await expect(page).toHaveURL(/\/materials\/[^?]+\?show=paper$/);
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(page).toHaveURL(/\/materials\?show=paper$/);
-  await expect(show.getByRole("button", { name: "Paper 2", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(show.getByRole("button", { name: "Paper & Stickers 2", exact: true })).toHaveAttribute("aria-pressed", "true");
 
   // Adding from the Paper filter starts on Paper and comes back to it
   await page.getByRole("link", { name: "+ Material" }).click();
-  await expect(page.getByRole("button", { name: "Paper", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Paper & Stickers", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByLabel("Name").fill("Kraft paper A4");
   await page.getByRole("button", { name: "A4", exact: true }).click();
   await page.getByLabel("Pack price").fill("300");
@@ -611,7 +611,7 @@ test("materials: filter pills by kind, with counts", async () => {
   await page.getByRole("button", { name: "Save material" }).click();
   await expect(page).toHaveURL(/\/materials\?show=paper$/);
   await expect(page.getByText("Kraft paper A4", { exact: true })).toBeVisible();
-  await expect(show.getByRole("button", { name: "Paper 3", exact: true })).toBeVisible();
+  await expect(show.getByRole("button", { name: "Paper & Stickers 3", exact: true })).toBeVisible();
   await expect(show.getByRole("button", { name: "All 13", exact: true })).toBeVisible();
 
   // Machines, then shop costs
@@ -988,7 +988,7 @@ test("on a laptop: sidebar, wide lists, dialogs in the middle", async () => {
 
 test("gift tags printed four to an A4: the sheet is shared by its pieces", async () => {
   // Late in the run, so the earlier counts and screenshots stay as they were.
-  await addMaterial("Glossy paper 260gsm A4", "Paper", "266", "100", "A4");
+  await addMaterial("Glossy paper 260gsm A4", "Paper & Stickers", "266", "100", "A4");
 
   await page.goto("/new");
   await page.getByRole("button", { name: "Enter it by hand" }).click();

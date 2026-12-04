@@ -2,7 +2,8 @@
 import { machinesWearPerMonth } from "./recipe";
 import { CATEGORY_LABEL, type Category, type Library } from "./types";
 
-export const CATEGORY_ORDER: Category[] = ["paper", "binding", "extra", "packaging"];
+/** Her price list's order; Extras last, for whatever fits none of the others. */
+export const CATEGORY_ORDER: Category[] = ["paper", "specialty", "lamination", "binding", "packaging", "extra"];
 
 /** One filter pill on the Materials page. */
 export const LIBRARY_FILTERS = ["all", ...CATEGORY_ORDER, "machines", "shop"] as const;
@@ -29,17 +30,19 @@ export interface LibraryGroup {
   count: number;
 }
 
-/** The filter pills, in order, each with the number of rows it shows. */
-export function libraryGroups(lib: Pick<Library, "materials" | "machines">): LibraryGroup[] {
+/** The filter pills, in order, each with the number of rows it shows (materials still to price included). */
+export function libraryGroups(lib: Pick<Library, "materials" | "machines" | "toPrice">): LibraryGroup[] {
   const counts: Record<Exclude<LibraryFilter, "all">, number> = {
     paper: 0,
+    specialty: 0,
+    lamination: 0,
     binding: 0,
-    extra: 0,
     packaging: 0,
+    extra: 0,
     machines: lib.machines.length,
     shop: shopRows(lib).length,
   };
-  for (const m of lib.materials) counts[m.category] += 1;
+  for (const m of [...lib.materials, ...(lib.toPrice ?? [])]) if (m.category in counts) counts[m.category] += 1;
   const all = Object.values(counts).reduce((a, b) => a + b, 0);
   return LIBRARY_FILTERS.map((key) => ({ key, label: FILTER_LABEL[key], count: key === "all" ? all : counts[key] }));
 }

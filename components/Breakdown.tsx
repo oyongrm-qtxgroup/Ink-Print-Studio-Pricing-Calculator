@@ -2,11 +2,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { deliveryCost, marginLevel, money, orderProfit, orderSheets, peso, percent, sumMoney } from "@/lib/calc";
 import { costProduct } from "@/lib/recipe";
-import type { Category, Library, Product } from "@/lib/types";
+import { CATEGORY_LABEL, type Category, type Library, type Product } from "@/lib/types";
 import type { Delivery } from "@/lib/calc";
 import { Chip, MarginPill, Stepper, Swatch } from "./ui";
 
-const KINDS: string[] = ["paper", "binding", "extra", "packaging"];
+const KINDS: string[] = Object.keys(CATEGORY_LABEL);
 /** The process-color patch for a breakdown line's kind of material. */
 function KindSwatch({ category }: { category?: string }) {
   return category && KINDS.includes(category) ? <Swatch kind={category as Category} size="sm" /> : null;
