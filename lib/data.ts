@@ -34,6 +34,7 @@ export async function loadLibrary(sb: SupabaseClient): Promise<Library> {
           delivery_fuel: n(s.delivery_fuel),
           electricity_rate: n(s.electricity_rate),
           ink_ml_full: n(s.ink_ml_full) ?? 0.8,
+          ai_monthly_limit: n(s.ai_monthly_limit),
         }
       : null,
     materials: (check(materials) as Material[]).map((m) => ({ ...m, pack_price: Number(m.pack_price), pack_size: Number(m.pack_size) })),

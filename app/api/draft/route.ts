@@ -5,6 +5,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { DraftIncompleteError, DraftRefusedError, draftFromPhotos, type ImageMediaType } from "@/lib/ai/claude";
 import type { DraftResponse } from "@/lib/ai/schema";
+import { logUsage } from "@/lib/ai/route";
 import { libraryNames, sanitizeModelDraft } from "@/lib/ai/validate";
 import { PHOTO_BUCKET } from "@/lib/data";
 import { getServerSupabase } from "@/lib/supabase/server";
@@ -74,6 +75,8 @@ export async function POST(req: Request) {
     const result = await draftFromPhotos(images, names);
     const { draft, dropped } = sanitizeModelDraft(result.parsed, names);
     console.log(JSON.stringify({ event: "draft", photos: images.length, ...result.usage, dropped: dropped.length }));
+    // For the monthly AI meter. Never fails the scan (before the Season Studio's database update it is skipped).
+    await logUsage(sb, "scan", [result.usage]);
     return reply({ ok: true, draft, dropped, usage: result.usage });
   } catch (err) {
     if (err instanceof DraftRefusedError) {

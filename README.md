@@ -90,6 +90,46 @@ Each order keeps what each product cost on the day it was logged, so a later
 price change never rewrites past profit. A product that still needs answers is
 counted in sales but left out of profit until the order is saved again.
 
+**Ideas for every season (the Ideas tab).** The app works out which seasons
+are coming from today's date: Christmas, New Year, Chinese New Year,
+Valentine's, graduation, back to school, Halloween and the rest. Nothing is
+stored per year, so 2028, 2029 and later work by themselves. **Coming up** shows
+the seasons it is time to prepare for, with a countdown and a bar for when to get
+ideas, when to post and sell, and the day itself. **Your year** shows every season
+on one twelve-month map. Tap a season and **Get 6 ideas**: the AI suggests six
+products that suit the season and the shop's own materials and machines, each
+with a small picture.
+
+For anything that is not a holiday (baptism souvenirs, a birthday, a company
+order), tap one of the chips under **Someone asked for something?** or type
+your own. Say what they asked for, how many pieces, their budget a piece, the
+date they need it, and a theme. You can add a photo they showed you. You get 4
+ideas, from simple to special.
+
+Open an idea for its full guide. It has:
+
+- the big picture
+- the price, the profit and the time to make one, worked out from your own prices
+  (never by the AI)
+- a choice of three prices, or their budget, with the profit of each
+- what one piece costs, and the money and time for the whole order
+- the recipe, saying what you have and what to buy
+- the steps, with a picture each
+- when to do what
+- a sheet to print and cut
+- a picture and captions to post
+
+The pictures cost a little each, so only the small one and the big one are made
+by themselves; the rest wait for a tap. **Make it a product** turns the idea into
+a product draft to check and save. **Keep it** stars it; **Not for me** hides
+it. The AI may also notice an occasion the shop sells for that is not on the
+list; it appears on the Ideas tab to **Add** or turn down.
+
+**AI spending.** **Settings → AI ideas** shows what the AI has cost this month
+and the monthly limit (US$60 to start). From 80% of the limit each request
+asks first; at the limit the AI rests until the 1st. Each button shows its
+rough cost before you tap it, and anything already made opens again for free.
+
 ## How the money is worked out
 
 ```
@@ -154,6 +194,9 @@ their tests.
 | `ANTHROPIC_MODEL` | Vercel | `claude-sonnet-5-5` (chosen from measured scans, see `docs/scan-measurements.md`) |
 | `ANTHROPIC_WORKSPACE_ID` | Vercel, optional | Only for a key that is not scoped to a workspace |
 | `ANTHROPIC_EFFORT` | Vercel, optional | `low`, `medium` (default) or `high` |
+| `IDEAS_MODEL` | Vercel, optional | Model for the Ideas tab; defaults to the one set in `lib/ai/ideas-model.ts` |
+| `IDEAS_EFFORT` | Vercel, optional | Ideas and guides: `low`, `medium` (default) or `high` |
+| `IDEAS_DRAW_EFFORT` | Vercel, optional | Pictures: `low` (default), `medium` or `high` |
 
 ## Photos to draft
 
@@ -166,6 +209,34 @@ library, and returns a draft. AI-filled values are marked in magenta, anything
 uncertain or missing is asked as a tap choice, and a match with a saved
 template loads that template's recipe.
 
+## Season Studio (Ideas)
+
+- **Seasons** are rules in `lib/seasons.ts`, not dates. Fixed days, "second
+  Sunday of May", Chinese New Year from a table up to 2040 with a worked-out
+  estimate after that, and school dates that are marked as estimates for her to
+  check. Her changes are kept in the `seasons` table: a season turned off, dates
+  for one year, her own occasions, and the AI's suggestions (`suggested`).
+- **Ideas** come from `/api/ideas/generate`. It makes two model calls side by
+  side, each with a structured-output schema, so each call stays well under the
+  function's 300-second limit. The prompt gets her material, machine and best-seller
+  names but no prices. The schema has no money fields, and the server strips
+  peso amounts from any text. Unknown materials become "to buy" items, and
+  unknown machines are dropped. Prices, profit and time are then worked out
+  in the browser by the same `costProduct` as every product.
+- **Guides and pictures** come from `/api/ideas/kit` and `/api/ideas/draw`.
+  They are made once, when she asks for them, and saved on the idea. Pictures
+  are SVG from the model, cleaned by an allowlist sanitizer (`lib/ai/svg.ts`), and
+  always shown as `<img>`, so nothing in them can run. Prices go into pictures and
+  captions through a `{price}` placeholder.
+- **Spending** is logged per call in `ai_usage`, for photo scans as well. Every
+  AI route checks this month's total (Manila time) against
+  `settings.ai_monthly_limit` first. From 80% it answers 409 and the app asks her;
+  at the limit it answers 402.
+- **Database:** `supabase/migrations/20261203150000_ideas.sql` adds `seasons`,
+  `ideas`, `ai_usage`, the limit column and the `set_idea_drawing` function. All
+  of it has row level security. Until it is applied, the Ideas tab and the AI
+  section of Settings say so, and the rest of the app is unchanged.
+
 ## Development
 
 ```bash
@@ -177,7 +248,13 @@ npm run dev
 npm test            # calculator and validation unit tests
 npm run build
 npm run e2e         # browser tests at 390 px (needs a fresh Supabase project)
+npx playwright test e2e/ideas.spec.ts   # Season Studio, database and AI faked
 ```
+
+`e2e/ideas.spec.ts` fakes Supabase and the AI routes in the browser, on a
+fixed date, so it never reaches a real project or spends anything. Run it on
+its own against any build. It saves screenshots of each screen to
+`test-results/ideas-shots/`.
 
 The browser tests create the one allowed account, so run them against a
 project nobody uses yet, then remove the test account and its photos with

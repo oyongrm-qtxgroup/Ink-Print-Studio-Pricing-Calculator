@@ -18,6 +18,8 @@ export interface Settings {
   /** Ink a full-page A4 photo takes, in ml. An estimate she can adjust. */
   ink_ml_full: number;
   setup_done: boolean;
+  /** Her monthly AI spending limit, in US dollars. Missing before the Season Studio's database update. */
+  ai_monthly_limit?: number | null;
 }
 
 export interface Material {
