@@ -658,6 +658,9 @@ test("orders: log them, see sales by month and best sellers, change and delete t
   await card.getByLabel("Price per piece").fill("110");
   // 20 × 350 + 12 × 110 = 8,320; cost 20 × 208.11 + 12 × 28.32 = 4,502.04
   const total = sheet.getByTestId("order-total");
+  // far more than 10 sheets: her rule makes the design free
+  await expect(sheet.getByTestId("design-note")).toHaveText(/ or more, so your rule makes the design free\.$/);
+  await expect(sheet.getByRole("group", { name: "Design fee" }).getByRole("button", { name: "No design fee" })).toHaveAttribute("aria-pressed", "true");
   await expect(total).toContainText("Total for 32 pieces₱8,320.00");
   await expect(total).toContainText("₱3,817.96");
   await sheet.getByRole("button", { name: "Save order" }).click();
@@ -765,6 +768,15 @@ test("orders: log them, see sales by month and best sellers, change and delete t
   const fromProduct = sheet.getByRole("group", { name: "Laminated photo card A3" });
   await expect(fromProduct.getByLabel("Price per piece")).toHaveValue("120");
   await fromProduct.getByLabel("Pieces").fill("5");
+  // 5 cards print 5 sheets, under 10: the ₱125 design fee is on by itself
+  const designFee = sheet.getByRole("group", { name: "Design fee" });
+  await expect(designFee.getByRole("button", { name: "Design fee", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(sheet.getByLabel("Design fee for this order")).toHaveValue("125");
+  await expect(sheet.getByTestId("design-note")).toHaveText("Prints 5 sheets: under 10, so your rule asks ₱125.00 for the design.");
+  await expect(sheet.getByTestId("order-total")).toContainText("Total, with design₱725.00");
+  // a reorder of a design she already has: no fee this time
+  await designFee.getByRole("button", { name: "No design fee" }).click();
+  await expect(sheet.getByTestId("order-total")).toContainText("Total for 5 pieces₱600.00");
   await sheet.getByRole("button", { name: "Save order" }).click();
   await expect(sheet).toHaveCount(0);
 

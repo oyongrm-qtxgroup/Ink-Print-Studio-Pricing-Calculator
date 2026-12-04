@@ -188,6 +188,13 @@ function Sales() {
                 <span>Pieces sold</span>
                 <b data-testid="kpi-pieces">{t.pieces}</b>
               </div>
+              {t.designFees > 0 && (
+                <div className="kpi" style={{ gridColumn: "1 / -1" }}>
+                  <span>Design fees</span>
+                  <b data-testid="kpi-design">{peso(t.designFees)}</b>
+                  <small data-testid="kpi-design-note">from {plural(t.designOrders, "order", "orders")}, counted in sales and profit</small>
+                </div>
+              )}
             </section>
             {t.uncostedPieces > 0 && (
               <p className="help" data-testid="uncosted-note">

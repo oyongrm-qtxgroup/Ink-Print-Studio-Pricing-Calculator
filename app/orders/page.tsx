@@ -172,7 +172,7 @@ function OrderRow({ order: o, onOpen }: { order: Order; onOpen: () => void }) {
         )}
       </div>
       <span className="price">
-        <b>{peso(t.revenue)}</b> <small>{plural(t.pieces, "piece", "pieces")}</small>
+        <b>{peso(t.revenue)}</b> <small>{t.pieces > 0 ? plural(t.pieces, "piece", "pieces") : "design"}</small>
       </span>
     </button>
   );

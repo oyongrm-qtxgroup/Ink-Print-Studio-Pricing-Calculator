@@ -519,6 +519,8 @@ input[type="range"] { width: 100%; accent-color: var(--cyan); margin: 0; height:
 .order-fields { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 8px; }
 .order-fields .input { min-height: 50px; padding: 0 12px; }
 .order-fields .input input { font-size: 17px; }
+.design-fee { display: flex; flex-direction: column; gap: 8px; }
+.field-pair { display: flex; flex-direction: column; gap: 12px; }
 .input select { appearance: none; -webkit-appearance: none; padding-right: 24px; font-size: 17px;
   background: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%) right 8px center / 6px 6px no-repeat,
               linear-gradient(-45deg, transparent 50%, var(--ink-2) 50%) right 2px center / 6px 6px no-repeat; }

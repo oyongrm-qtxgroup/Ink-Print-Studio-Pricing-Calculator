@@ -259,6 +259,7 @@ it("tells the model her shop by name only, with last year's best sellers", () =>
     customer: null,
     paid: true,
     down_payment: null,
+    design_fee: null,
     items: [{ key: "k", product_id: null, product_name: name, quantity, unit_price: 10, unit_cost: 5 }],
   });
   const s = shopNames(lib, [], [order("2026-11-01", "Ref magnet", 40), order("2025-11-01", "Old thing", 999)], "2026-12-03");
