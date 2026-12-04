@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IdeaOut, ShopNames } from "./ideas-schema";
-import { pricePlaceholders, sanitizeIdeas, sanitizeKit, sanitizeOccasions, shopNames, splitSvgs } from "./ideas-validate";
+import { pricePlaceholders, sanitizeIdeas, sanitizeKit, sanitizeOccasions, sanitizeVariants, shopNames, splitSvgs } from "./ideas-validate";
 import type { Library, Order } from "../types";
 
 const names: ShopNames = {
@@ -143,6 +143,47 @@ describe("sanitizeIdeas", () => {
     const [i] = sanitizeIdeas({ ideas: [idea({ pitch: "Sells fast at ₱25 each, or PHP 250 a dozen." })] }, names, 6);
     expect(i.pitch).toBe("Sells fast at each, or a dozen.");
     expect(i.pitch).not.toMatch(/\d/);
+  });
+});
+
+describe("other versions", () => {
+  it("keeps each version as a whole idea with a short label", () => {
+    const [v] = sanitizeVariants({ versions: [{ ...idea({ title: "Pastel ang pao" }), label: "  Soft pastel pink  " }] }, names, 2);
+    expect(v.title).toBe("Pastel ang pao");
+    expect(v.variant_label).toBe("Soft pastel pink");
+    expect(v.recipe.parts[0].material).toBe("Cardstock 250gsm A4");
+  });
+
+  it("takes the price out of a label, and falls back to the title when it is empty", () => {
+    const [a, b] = sanitizeVariants(
+      {
+        versions: [
+          { ...idea({ title: "Budget ang pao" }), label: "Under ₱10 each" },
+          { ...idea({ title: "Gold foil ang pao" }), label: "" },
+        ],
+      },
+      names,
+      2,
+    );
+    expect(a.variant_label).toBe("Under each");
+    expect(b.variant_label).toBe("Gold foil ang pao");
+  });
+
+  it("leaves out repeats of versions she has, keeps at most the count asked, and drops ones with nothing to make", () => {
+    const out = sanitizeVariants(
+      {
+        versions: [
+          { ...idea({ title: "Pastel ang pao" }), label: "Pastel" },
+          { ...idea({ title: "Nothing to make", parts: [part({ kind: "machine", machine: "A4 laminator", material: "", minutes: 1 })] }), label: "Laminated" },
+          { ...idea({ title: "Kraft ang pao" }), label: "Rustic kraft" },
+          { ...idea({ title: "Navy ang pao" }), label: "Navy and gold" },
+        ],
+      },
+      names,
+      1,
+      ["Lucky red ang pao", "Pastel ang pao", "Pastel"],
+    );
+    expect(out.map((v) => v.variant_label)).toEqual(["Rustic kraft"]);
   });
 });
 

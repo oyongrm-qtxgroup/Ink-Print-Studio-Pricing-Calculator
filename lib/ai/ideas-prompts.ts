@@ -5,7 +5,7 @@ import { sizeInMm } from "../ink";
 import { minutesLabel, type AskBrief, type DrawingKind, type Idea, type IdeaStep } from "../ideas";
 import { applyChanges, daysBetween, shortDate, type Occurrence, type SeasonChange } from "../seasons";
 import type { SvgFrame } from "./svg";
-import type { ShopNames } from "./ideas-schema";
+import type { ShopNames, VariantDirection } from "./ideas-schema";
 import { CATEGORY_LABEL, ITEM_CATEGORIES } from "../types";
 
 export const SHOP_NAME = "Ink & Print Studio";
@@ -121,14 +121,21 @@ What tends to sell: ${o.season.hint}${earlier}
 Suggest exactly ${half.count} product ideas for this season: ${half.focus}.${occasions}`;
 }
 
-export function askRequest(brief: AskBrief, today: string, half: Half, hasPhoto: boolean): string {
-  const lines = [
+/** What the customer asked for, one line each. */
+function briefLines(brief: AskBrief, today: string): string[] {
+  return [
     `Occasion: ${brief.occasion}`,
     brief.text ? `What the customer wants, in her words: ${brief.text}` : null,
     brief.pieces ? `Pieces: ${brief.pieces}` : null,
     brief.price_each ? `The customer's budget: about ₱${brief.price_each} a piece. Fit the ideas to that level, but never write an amount.` : null,
     brief.needed_by ? `Needed by: ${shortDate(brief.needed_by, { weekday: true, year: true })} (${daysBetween(today, brief.needed_by)} days from today)` : null,
     brief.theme ? `Theme or colors: ${brief.theme}` : null,
+  ].filter((l): l is string => !!l);
+}
+
+export function askRequest(brief: AskBrief, today: string, half: Half, hasPhoto: boolean): string {
+  const lines = [
+    ...briefLines(brief, today),
     hasPhoto ? "The photo shows what the customer showed her as a reference: use it for style, do not copy it." : null,
   ].filter(Boolean);
   return `SHE WAS ASKED TO MAKE THIS
@@ -154,6 +161,68 @@ Colors: ${idea.colors.join(", ") || "her choice"}
 Parts:
 ${list(parts)}
 Her own time for one piece: ${minutesLabel(idea.recipe.hands_on_minutes)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Other versions of an idea she likes
+// ---------------------------------------------------------------------------
+
+/** Four versions, in two requests of two that run side by side, each with its own focus so they do not overlap. */
+export const VARIANT_HALVES: Record<VariantDirection, Half[]> = {
+  mix: [
+    { count: 2, focus: "one in a different color palette (the same design otherwise); and one in a different design style or motif", occasions: false },
+    { count: 2, focus: "one simpler version that costs less to make; and one fancier, premium version worth a higher price", occasions: false },
+  ],
+  colors: [
+    { count: 2, focus: "the same product and design in two other color palettes: one soft or pastel, and one bold and bright", occasions: false },
+    { count: 2, focus: "the same product and design in two other color palettes: one classic and elegant, and one in the occasion's traditional colors", occasions: false },
+  ],
+  style: [
+    { count: 2, focus: "the same product in two other design styles: one clean, minimal and modern, and one hand-drawn or watercolor", occasions: false },
+    { count: 2, focus: "the same product in two other design styles: one playful and cute, and one elegant or vintage", occasions: false },
+  ],
+  cheaper: [
+    { count: 2, focus: "two lower-cost versions: one with fewer or cheaper materials, and one quicker to make by hand", occasions: false },
+    { count: 2, focus: "two lower-cost versions: one smaller, and one that uses only what she already has", occasions: false },
+  ],
+  fancier: [
+    { count: 2, focus: "two premium versions: one with nicer materials or a finish (lamination, ribbon, a box or bag), and one as a gift set or bundle", occasions: false },
+    { count: 2, focus: "two premium versions: one bigger or more detailed, and one personalized (names, a photo, a date)", occasions: false },
+  ],
+  own: [
+    { count: 2, focus: "the two closest takes on her note, clearly different from each other", occasions: false },
+    { count: 2, focus: "two bolder takes on her note, clearly different from each other", occasions: false },
+  ],
+};
+
+export interface VariantAsk {
+  idea: Pick<Idea, "title" | "pitch" | "buyers" | "look" | "colors" | "recipe" | "order_size" | "ask">;
+  today: string;
+  /** What it is for: "Christmas 2026", "Baptism". */
+  occasion: string;
+  direction: VariantDirection;
+  /** Her own words, for direction "own". */
+  note?: string;
+  /** Versions she already has of this idea, so none is repeated. */
+  earlier: string[];
+}
+
+export function variantsRequest(v: VariantAsk, half: Half): string {
+  const note = v.note?.trim() ? `\nWhat she wants to change, in her words: ${v.note.trim()}` : "";
+  const earlier = v.earlier.length ? `\n\nVERSIONS SHE ALREADY HAS (do not repeat them)\n${list(v.earlier)}` : "";
+  const order = v.idea.ask ? `\n\nTHE CUSTOMER'S ORDER (every version must still fit it)\n${briefLines(v.idea.ask, v.today).join("\n")}` : "";
+  const keep =
+    v.direction === "colors" || v.direction === "style"
+      ? "Keep the product type, size and recipe close to hers; change the look."
+      : `Keep it the same kind of product for the same buyers${note ? ", unless her note says otherwise" : ""}.`;
+  return `SHE LIKES THIS IDEA AND WANTS TO SEE OTHER VERSIONS OF IT
+${recipeText(v.idea)}
+Why it sells: ${v.idea.pitch}
+Buyers: ${v.idea.buyers}
+For: ${v.occasion}. A typical order: ${v.idea.order_size} ${v.idea.order_size === 1 ? "piece" : "pieces"}.${note}${order}${earlier}
+
+Write exactly ${half.count} versions of this idea: ${half.focus}. ${keep}
+Each version is a whole idea with its own recipe, colors and look, so the app can price it and draw it. Give each a title of its own (not the same title as the idea above) and a label of 2 to 4 words saying what is different.`;
 }
 
 /** What an idea is for, in a few words: "Chinese New Year 2027", "Baptism". */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { askRequest, ASK_HALVES, drawRequest, frameFor, kitRequest, occasionName, recipeText, SEASON_HALVES, seasonRequest, shopText, stepsRequest } from "./ideas-prompts";
+import { askRequest, ASK_HALVES, drawRequest, frameFor, kitRequest, occasionName, recipeText, SEASON_HALVES, seasonRequest, shopText, stepsRequest, VARIANT_HALVES, variantsRequest } from "./ideas-prompts";
+import { VARIANT_DIRECTIONS } from "./ideas-schema";
 import type { ShopNames } from "./ideas-schema";
 import type { Idea } from "../ideas";
 import { occurrence, SEASONS } from "../seasons";
@@ -97,5 +98,44 @@ describe("what the model is told", () => {
     expect(drawRequest("template", idea, frameFor("template", "A4"), "A4")).toContain("Lay out 2 pieces of 3.5 x 6.5 in");
     expect(drawRequest("post", idea, frameFor("post"), "A4")).toContain("{price}");
     expect(stepsRequest(idea, [{ title: "Print", text: "Print it.", minutes: 2 }, { title: "Cut", text: "Cut it.", minutes: 1 }], 4)).toContain("4. Print: Print it.\n5. Cut: Cut it.");
+  });
+});
+
+describe("other versions", () => {
+  const v = { idea: { ...idea, pitch: "Every family gives them.", order_size: 50 }, today: "2026-12-04", occasion: "Chinese New Year 2027", earlier: [] };
+
+  it("asks for four versions in every direction, two in each request", () => {
+    for (const d of VARIANT_DIRECTIONS) {
+      expect(VARIANT_HALVES[d].map((h) => h.count)).toEqual([2, 2]);
+      expect(VARIANT_HALVES[d][0].focus).not.toBe(VARIANT_HALVES[d][1].focus);
+    }
+  });
+
+  it("shows the idea she likes, what to change, and the versions she has", () => {
+    const text = variantsRequest({ ...v, idea: { ...v.idea, ask: null }, direction: "own", note: "Blue, for a baby boy", earlier: ["Pastel ang pao (Pastel)"] }, VARIANT_HALVES.own[0]);
+    expect(text).toContain("IDEA: Lucky red ang pao");
+    expect(text).toContain("For: Chinese New Year 2027. A typical order: 50 pieces.");
+    expect(text).toContain("What she wants to change, in her words: Blue, for a baby boy");
+    expect(text).toContain("VERSIONS SHE ALREADY HAS (do not repeat them)\n- Pastel ang pao (Pastel)");
+    expect(text).toContain("Write exactly 2 versions of this idea: the two closest takes on her note");
+    expect(text).toContain("Keep it the same kind of product for the same buyers, unless her note says otherwise.");
+    expect(text).not.toMatch(/₱|\bPHP\b/);
+  });
+
+  it("keeps the recipe close when only the colors or style change", () => {
+    expect(variantsRequest({ ...v, direction: "colors" }, VARIANT_HALVES.colors[0])).toContain("Keep the product type, size and recipe close to hers; change the look.");
+    const cheaper = variantsRequest({ ...v, direction: "cheaper" }, VARIANT_HALVES.cheaper[0]);
+    expect(cheaper).not.toContain("What she wants to change");
+    expect(cheaper).toContain("Keep it the same kind of product for the same buyers.");
+    expect(cheaper).not.toContain("THE CUSTOMER'S ORDER");
+  });
+
+  it("keeps a customer's order in view: pieces, budget and date", () => {
+    const ask = { occasion: "Baptism", text: "Souvenirs, a baby boy", pieces: 60, price_each: 35, needed_by: "2027-01-10", theme: "Light blue and gold", photo: null };
+    const text = variantsRequest({ ...v, idea: { ...v.idea, ask }, occasion: "Baptism", direction: "fancier" }, VARIANT_HALVES.fancier[0]);
+    expect(text).toContain("THE CUSTOMER'S ORDER (every version must still fit it)\nOccasion: Baptism");
+    expect(text).toContain("Pieces: 60");
+    expect(text).toContain("about ₱35 a piece. Fit the ideas to that level, but never write an amount.");
+    expect(text).toContain("Needed by: Sun 10 Jan 2027 (37 days from today)");
   });
 });

@@ -129,7 +129,26 @@ export interface Idea {
   drawings: IdeaDrawings;
   status: IdeaStatus;
   product_id: string | null;
+  /** A version of another idea (other colors, another style, cheaper or fancier): that idea's id. */
+  variant_of: string | null;
+  /** What makes this version different, in a few words: "Rustic kraft", "Pastel pink". */
+  variant_label: string | null;
+  /** Lists only: how many versions this idea has (not counting ones she passed on). */
+  versions?: number;
   created_at?: string;
+}
+
+/** How many versions each idea has, not counting ones she passed on. */
+export function countVersions(rows: { variant_of: string | null; status: IdeaStatus }[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const r of rows) if (r.variant_of && r.status !== "dismissed") out.set(r.variant_of, (out.get(r.variant_of) ?? 0) + 1);
+  return out;
+}
+
+/** An idea's family, as the Other versions gallery shows it: the original first, then its versions, the ones she passed on last. */
+export function familyOrder(list: Idea[], rootId: string): Idea[] {
+  const rank = (i: Idea) => (i.id === rootId ? 0 : i.status === "dismissed" ? 2 : 1);
+  return [...list].sort((a, b) => rank(a) - rank(b) || (a.created_at ?? "").localeCompare(b.created_at ?? "") || a.position - b.position);
 }
 
 const clampInt = (v: unknown, min: number, max: number, fallback: number) => {

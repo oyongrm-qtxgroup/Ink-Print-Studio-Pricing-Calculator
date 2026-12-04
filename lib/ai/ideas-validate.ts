@@ -6,7 +6,7 @@ import { cleanColors, type IdeaKit, type IdeaPart, type NewMaterial } from "../i
 import { norm } from "../recipe";
 import { productSales } from "../sales";
 import { ITEM_CATEGORIES, itemsOf, otherMachinesOf, printersOf, sheetsOf, type Category, type Library, type Order, type Product } from "../types";
-import type { GenerateOut, IdeaDraft, IdeaOut, KitOut, MissingOccasion, OccasionSuggestion, ShopNames } from "./ideas-schema";
+import type { GenerateOut, IdeaDraft, IdeaOut, KitOut, MissingOccasion, OccasionSuggestion, ShopNames, VariantDraft, VariantsOut } from "./ideas-schema";
 
 export const clean = (s: unknown, max: number) => (typeof s === "string" ? s.trim().replace(/\s+/g, " ").slice(0, max) : "");
 
@@ -132,30 +132,58 @@ function cleanPart(p: IdeaOut["parts"][number], names: ShopNames): IdeaPart | nu
   };
 }
 
+/** One idea, checked against her shop; null when it has no title or nothing to make. */
+function cleanIdea(i: IdeaOut, names: ShopNames): IdeaDraft | null {
+  const title = text(i.title, 80);
+  const parts = (i.parts ?? []).slice(0, 10).map((p) => cleanPart(p, names)).filter((p): p is IdeaPart => p !== null);
+  if (!title || !parts.some((p) => p.kind !== "machine")) return null;
+  return {
+    title,
+    pitch: text(i.pitch, 400),
+    buyers: text(i.buyers, 160),
+    look: text(i.look, 400),
+    colors: cleanColors(i.colors),
+    difficulty: i.difficulty === "easy" || i.difficulty === "hard" ? i.difficulty : "medium",
+    order_size: int(i.order_size, 1, 10000, 1),
+    recipe: {
+      product_type: text(i.product_type, 40),
+      size: clean(i.size, 30),
+      hands_on_minutes: num(i.hands_on_minutes, 0.05, 600, 5),
+      parts,
+    },
+  };
+}
+
 /** The model's ideas, checked against her shop. Ideas left with no title or no parts are dropped. */
 export function sanitizeIdeas(raw: Pick<GenerateOut, "ideas">, names: ShopNames, max: number): IdeaDraft[] {
   const out: IdeaDraft[] = [];
   for (const i of raw.ideas ?? []) {
     if (out.length >= max) break;
-    const title = text(i.title, 80);
-    const parts = (i.parts ?? []).slice(0, 10).map((p) => cleanPart(p, names)).filter((p): p is IdeaPart => p !== null);
-    if (!title || !parts.some((p) => p.kind !== "machine")) continue;
-    if (out.some((o) => norm(o.title) === norm(title))) continue;
-    out.push({
-      title,
-      pitch: text(i.pitch, 400),
-      buyers: text(i.buyers, 160),
-      look: text(i.look, 400),
-      colors: cleanColors(i.colors),
-      difficulty: i.difficulty === "easy" || i.difficulty === "hard" ? i.difficulty : "medium",
-      order_size: int(i.order_size, 1, 10000, 1),
-      recipe: {
-        product_type: text(i.product_type, 40),
-        size: clean(i.size, 30),
-        hands_on_minutes: num(i.hands_on_minutes, 0.05, 600, 5),
-        parts,
-      },
-    });
+    const d = cleanIdea(i, names);
+    if (!d || out.some((o) => norm(o.title) === norm(d.title))) continue;
+    out.push(d);
+  }
+  return out;
+}
+
+/**
+ * Other versions of an idea, checked like ideas, each with a short label.
+ * taken: the titles and labels of the versions she already has (and the
+ * original's title), so a repeat is left out.
+ */
+export function sanitizeVariants(raw: Pick<VariantsOut, "versions">, names: ShopNames, max: number, taken: string[] = []): VariantDraft[] {
+  const seen = new Set(taken.map(norm));
+  const out: VariantDraft[] = [];
+  for (const v of raw.versions ?? []) {
+    if (out.length >= max) break;
+    const d = cleanIdea(v, names);
+    if (!d) continue;
+    const label = text(v.label, 40) || d.title.slice(0, 40);
+    // The same title and the same label as one she has: a repeat.
+    if (seen.has(norm(d.title)) && seen.has(norm(label))) continue;
+    seen.add(norm(d.title));
+    seen.add(norm(label));
+    out.push({ ...d, variant_label: label });
   }
   return out;
 }

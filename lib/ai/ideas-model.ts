@@ -5,7 +5,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { z } from "zod";
 import type { ImageMediaType } from "./claude";
-import { GenerateOut, KitOut } from "./ideas-schema";
+import { GenerateOut, KitOut, VariantsOut } from "./ideas-schema";
 import { DRAW_SYSTEM, IDEAS_SYSTEM, KIT_SYSTEM } from "./ideas-prompts";
 import type { TokenUsage } from "./usage";
 
@@ -86,6 +86,15 @@ export function generateIdeas(shop: string, request: string, image?: { data: str
   }
   content.push({ type: "text", text: request });
   return structured("ideas", IDEAS_SYSTEM, content, GenerateOut);
+}
+
+/** Other versions of an idea she likes. shop and request are built by ideas-prompts.ts. */
+export function writeVariants(shop: string, request: string) {
+  const content: Anthropic.Beta.BetaContentBlockParam[] = [
+    { type: "text", text: shop },
+    { type: "text", text: request },
+  ];
+  return structured("ideas", IDEAS_SYSTEM, content, VariantsOut);
 }
 
 /** The step-by-step guide, captions and tips for one idea. */
