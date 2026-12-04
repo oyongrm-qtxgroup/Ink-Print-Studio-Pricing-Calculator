@@ -3,12 +3,12 @@
 -- * orders.design_fee: what the customer pays for the design, on top of the
 --   products. Null when the order has none. It is all profit (her design time is
 --   not counted as a cost), and it counts in sales, collected and still owed.
--- * settings.design_fee and settings.design_free_from: her rule. An order that
---   prints fewer sheets than design_free_from pays design_fee (₱125 under 10
---   sheets to start); from that many sheets, design is free. The app only uses
---   the rule to fill in a new order: she can switch the fee on or off, or change
---   it, on any order. No fee set: the app never adds one by itself. No sheet
---   count set: every order pays it.
+-- * settings.design_fee and settings.design_free_from: her rule. An order of
+--   fewer pieces than design_free_from (every product in it added up) pays
+--   design_fee (₱125 under 10 pieces to start); from that many pieces, design is
+--   free. The app only uses the rule to fill in a new order: she can switch the
+--   fee on or off, or change it, on any order. No fee set: the app never adds
+--   one by itself. No piece count set: every order pays it.
 -- * save_order: same as before, plus design_fee. An order can now be design only
 --   (a layout with no printing): no products, just the fee. An order sent
 --   without the field at all (an app still cached on a phone) keeps the fee it

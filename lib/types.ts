@@ -29,12 +29,12 @@ export interface Settings {
   /** Her monthly AI spending limit, in US dollars. Missing before the Season Studio's database update. */
   ai_monthly_limit?: number | null;
   /**
-   * The design fee for an order that prints fewer sheets than design_free_from.
+   * The design fee for an order of fewer pieces than design_free_from.
    * Null when the app should never add one by itself. Missing (undefined) before
    * the design fee's database update: the app then offers no design fee at all.
    */
   design_fee?: number | null;
-  /** From this many printed sheets, design is free. Null when every order pays it. */
+  /** From this many pieces in the order, design is free. Null when every order pays it. */
   design_free_from?: number | null;
 }
 

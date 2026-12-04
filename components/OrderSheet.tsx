@@ -2,7 +2,7 @@
 import { useId, useState } from "react";
 import { peso, round2, sumMoney } from "@/lib/calc";
 import { deleteOrder, saveOrder } from "@/lib/data";
-import { designFeeDue, designRule, orderSheetCount, type DesignRule } from "@/lib/design";
+import { designFeeDue, designRule, type DesignRule } from "@/lib/design";
 import { costProduct, newKey } from "@/lib/recipe";
 import { lineCost, lineRevenue, localToday } from "@/lib/sales";
 import type { Order, Product } from "@/lib/types";
@@ -13,7 +13,7 @@ import { AmountInput, Chip, ErrorText, Sheet } from "./ui";
 type Payment = "none" | "partly" | "paid";
 
 /**
- * auto: her rule decides from the order's sheets (a new order, until she taps).
+ * auto: her rule decides from the order's pieces (a new order, until she taps).
  * on / off: she chose, or the order was saved with or without a fee.
  */
 type DesignChoice = "auto" | "on" | "off";
@@ -33,9 +33,9 @@ interface Line {
  * Log a new order, or change or delete one already logged. Products are added
  * from a dropdown, one line each, with how many pieces and the price per piece
  * (it starts at the product's selling price and can be changed). A design fee
- * is once for the whole order: a new order gets it by her rule (fewer printed
- * sheets than Settings says), and she can switch it on or off or change it. An
- * order can be design only, with no products.
+ * is once for the whole order: a new order gets it by her rule (fewer pieces
+ * than Settings says), and she can switch it on or off or change it. An order
+ * can be design only, with no products.
  */
 export function OrderSheet({
   order,
@@ -79,16 +79,14 @@ export function OrderSheet({
 
   // The database knows design fees (Settings has the rule's columns, even when empty).
   const designReady = library?.settings?.design_fee !== undefined;
-  const sheets = orderSheetCount(lines.map((l) => ({ product: l.product_id ? byId.get(l.product_id) : undefined, quantity: l.quantity })));
-  const due = designFeeDue(sheets, rule);
-  // By her rule only once there is something to print; a design-only order is her tap.
-  const designOn = designReady && (designChoice === "on" || (designChoice === "auto" && lines.length > 0 && due === true));
+  const pieces = lines.reduce((a, l) => a + (l.quantity ?? 0), 0);
+  // By her rule only once there is a product in it; a design-only order is her tap.
+  const designOn = designReady && (designChoice === "on" || (designChoice === "auto" && lines.length > 0 && designFeeDue(pieces, rule)));
   const design = designOn && designFee != null && designFee > 0 ? round2(designFee) : 0;
 
   const filled = lines.filter((l) => l.quantity && l.unit_price != null);
   const productsTotal = sumMoney(filled.map((l) => lineRevenue({ quantity: l.quantity!, unit_price: l.unit_price! })));
   const total = sumMoney([productsTotal, design]);
-  const pieces = lines.reduce((a, l) => a + (l.quantity ?? 0), 0);
   const costed = filled.filter((l) => costOf(l) != null);
   // The design fee is all profit: her design time is not counted as a cost.
   const profit = sumMoney([
@@ -283,7 +281,7 @@ export function OrderSheet({
             />
           )}
           <span className="help" data-testid="design-note">
-            {designNote({ products: lines.length, sheets, rule, on: designOn })}
+            {designNote({ products: lines.length, pieces, rule, on: designOn })}
           </span>
         </section>
       )}
@@ -365,17 +363,15 @@ export function OrderSheet({
   );
 }
 
-const sheetsLabel = (n: number) => `${n} ${n === 1 ? "sheet" : "sheets"}`;
-
-/** Why the design fee is on or off: what her rule says for this order's printed sheets. */
-function designNote({ products, sheets, rule, on }: { products: number; sheets: number | null; rule: DesignRule; on: boolean }): string {
+/** Why the design fee is on or off: what her rule says for this order's pieces. */
+function designNote({ products, pieces, rule, on }: { products: number; pieces: number; rule: DesignRule; on: boolean }): string {
   if (products === 0) return on ? "Design only: a layout with no printing." : "A layout with no printing? Tap Design fee.";
-  if (rule.fee === null) return sheets === null ? "Add a design fee if this order needs one." : `Prints ${sheetsLabel(sheets)}.`;
+  if (rule.fee === null) return "Add a design fee if this order needs one.";
   if (rule.freeFrom === null) return `Your rule: every order pays ${peso(rule.fee)} for the design.`;
-  if (sheets === null) return `Some products here can't be counted in sheets. Your rule: ${peso(rule.fee)} under ${sheetsLabel(rule.freeFrom)}.`;
-  return sheets < rule.freeFrom
-    ? `Prints ${sheetsLabel(sheets)}: under ${rule.freeFrom}, so your rule asks ${peso(rule.fee)} for the design.`
-    : `Prints ${sheetsLabel(sheets)}: ${rule.freeFrom} or more, so your rule makes the design free.`;
+  const count = `${pieces} ${pieces === 1 ? "piece" : "pieces"}`;
+  return pieces < rule.freeFrom
+    ? `${count}: under ${rule.freeFrom}, so your rule asks ${peso(rule.fee)} for the design.`
+    : `${count}: ${rule.freeFrom} or more, so your rule makes the design free.`;
 }
 
 function lineFor(p: Product): Line {

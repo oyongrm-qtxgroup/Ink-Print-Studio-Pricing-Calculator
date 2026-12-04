@@ -119,11 +119,11 @@ function SettingsForm() {
           {designReady && (
             <div className="field-pair" data-testid="design-rule">
               <AmountInput label="Design fee" prefix="₱" suffix="an order" value={designFee} onChange={setDesignFee} name="design-fee" />
-              <AmountInput label="Design is free from" suffix="sheets" integer value={freeFrom} onChange={setFreeFrom} name="design-free-from" />
+              <AmountInput label="Design is free from" suffix="pieces" integer value={freeFrom} onChange={setFreeFrom} name="design-free-from" />
               <p className="help">
                 {designFee
                   ? freeFrom
-                    ? `A new order that prints fewer than ${freeFrom} sheets gets the ${peso(designFee)} fee by itself. `
+                    ? `A new order of fewer than ${freeFrom} pieces gets the ${peso(designFee)} fee by itself. `
                     : `Every new order gets the ${peso(designFee)} fee by itself. `
                   : "No fee is added by itself; add one on an order when it needs it. "}
                 You can switch it on or off, or change it, on any order. It is all profit.

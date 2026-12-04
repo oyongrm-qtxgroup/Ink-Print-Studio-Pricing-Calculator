@@ -1,5 +1,5 @@
-// Design fees: ₱125 when the whole order prints fewer than 10 sheets, free from
-// 10, switched on or off by hand, and orders that are design only. Phone width,
+// Design fees: ₱125 when the whole order has fewer than 10 pieces, free from 10,
+// switched on or off by hand, and orders that are design only. Phone width,
 // with the database faked, so nothing reaches Supabase.
 //   npx playwright test e2e/design-fee.spec.ts
 // Screenshots land in test-results/design-fee-shots (or SHOTS_DIR).
@@ -199,14 +199,14 @@ test("a small order gets the design fee by itself, a big one does not, and she c
   await expect(total).toHaveCount(0);
   await expect(save).toBeDisabled();
 
-  // 5 sticker sheets: 5 sheets, under 10, so ₱125 is added
+  // 5 sticker sheets: 5 pieces, under 10, so ₱125 is added
   await sheet.getByLabel("Customer name (optional)").fill("Cora");
   await sheet.getByLabel("Add a product").selectOption({ label: "Sticker sheet A4 (₱60.00)" });
   const stickers = sheet.getByRole("group", { name: "Sticker sheet A4" });
   await stickers.getByLabel("Pieces").fill("5");
   await expect(design.getByRole("button", { name: "Design fee", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(sheet.getByLabel("Design fee for this order")).toHaveValue("125");
-  await expect(note).toHaveText("Prints 5 sheets: under 10, so your rule asks ₱125.00 for the design.");
+  await expect(note).toHaveText("5 pieces: under 10, so your rule asks ₱125.00 for the design.");
   await expect(total).toContainText("Products, 5 pieces₱300.00");
   await expect(sheet.getByTestId("order-design")).toHaveText("Design fee₱125.00");
   await expect(total).toContainText("Total, with design₱425.00");
@@ -214,25 +214,27 @@ test("a small order gets the design fee by itself, a big one does not, and she c
   await total.scrollIntoViewIfNeeded();
   await shot(page, "1-small-order-with-fee");
 
-  // 10 sheets: free
+  // 10 pieces: free
   await stickers.getByLabel("Pieces").fill("10");
   await expect(design.getByRole("button", { name: "No design fee" })).toHaveAttribute("aria-pressed", "true");
   await expect(sheet.getByLabel("Design fee for this order")).toHaveCount(0);
-  await expect(note).toHaveText("Prints 10 sheets: 10 or more, so your rule makes the design free.");
+  await expect(note).toHaveText("10 pieces: 10 or more, so your rule makes the design free.");
   await expect(total).toContainText("Total for 10 pieces₱600.00");
   await total.scrollIntoViewIfNeeded();
-  await shot(page, "2-ten-sheets-free");
+  await shot(page, "2-ten-pieces-free");
 
-  // Sheets add up across products: 4 sticker sheets + 30 gift tags at 4 to a sheet (8 sheets) = 12
+  // Pieces add up across products, whatever they print on: 4 sticker sheets +
+  // 6 gift tags (only 2 sheets, at 4 to a sheet) = 10 pieces, so free
   await stickers.getByLabel("Pieces").fill("4");
   await expect(design.getByRole("button", { name: "Design fee", exact: true })).toHaveAttribute("aria-pressed", "true");
   await sheet.getByLabel("Add another product").selectOption({ label: "Gift tags (₱15.00)" });
   const tags = sheet.getByRole("group", { name: "Gift tags" });
-  await tags.getByLabel("Pieces").fill("30");
-  await expect(note).toHaveText("Prints 12 sheets: 10 or more, so your rule makes the design free.");
+  await tags.getByLabel("Pieces").fill("6");
+  await expect(note).toHaveText("10 pieces: 10 or more, so your rule makes the design free.");
   await expect(design.getByRole("button", { name: "No design fee" })).toHaveAttribute("aria-pressed", "true");
+  await expect(total).toContainText("Total for 10 pieces₱330.00"); // 4 × 60 + 6 × 15
   await tags.getByRole("button", { name: "Remove Gift tags" }).click();
-  await expect(note).toHaveText("Prints 4 sheets: under 10, so your rule asks ₱125.00 for the design.");
+  await expect(note).toHaveText("4 pieces: under 10, so your rule asks ₱125.00 for the design.");
 
   // Her own choice sticks: a reorder needs no design, even when small
   await design.getByRole("button", { name: "No design fee" }).click();
@@ -248,7 +250,7 @@ test("a small order gets the design fee by itself, a big one does not, and she c
   await expect(total).toContainText("Total, with design₱330.00");
   await stickers.getByLabel("Pieces").fill("12");
   await expect(sheet.getByLabel("Design fee for this order")).toHaveValue("150"); // still on: she chose it
-  await expect(note).toHaveText("Prints 12 sheets: 10 or more, so your rule makes the design free.");
+  await expect(note).toHaveText("12 pieces: 10 or more, so your rule makes the design free.");
   await stickers.getByLabel("Pieces").fill("5");
 
   // A down payment is less than the whole total, design included
@@ -291,7 +293,7 @@ test("a small order gets the design fee by itself, a big one does not, and she c
   await list.getByRole("button", { name: /Old Order/ }).click();
   const old = page.getByRole("dialog", { name: "Edit order" });
   await expect(old.getByRole("group", { name: "Design fee" }).getByRole("button", { name: "No design fee" })).toHaveAttribute("aria-pressed", "true");
-  await expect(old.getByTestId("design-note")).toHaveText("Prints 3 sheets: under 10, so your rule asks ₱125.00 for the design.");
+  await expect(old.getByTestId("design-note")).toHaveText("3 pieces: under 10, so your rule asks ₱125.00 for the design.");
   await expect(old.getByTestId("order-total")).toContainText("Total for 3 pieces₱180.00");
   await page.keyboard.press("Escape");
 });
@@ -335,7 +337,7 @@ test("a design-only order: a layout with no printing", async ({ context, page })
   await shot(page, "6-sales");
 });
 
-test("Settings: her rule, ₱125 under 10 sheets", async ({ context, page }) => {
+test("Settings: her rule, ₱125 under 10 pieces", async ({ context, page }) => {
   const db = freshDb();
   const writes: Write[] = [];
   await openApp(context, page, db, writes);
@@ -344,13 +346,13 @@ test("Settings: her rule, ₱125 under 10 sheets", async ({ context, page }) => 
   const rule = page.getByTestId("design-rule");
   await expect(rule.getByLabel("Design fee")).toHaveValue("125");
   await expect(rule.getByLabel("Design is free from")).toHaveValue("10");
-  await expect(rule).toContainText("A new order that prints fewer than 10 sheets gets the ₱125.00 fee by itself.");
+  await expect(rule).toContainText("A new order of fewer than 10 pieces gets the ₱125.00 fee by itself.");
   await rule.scrollIntoViewIfNeeded();
   await shot(page, "7-settings");
 
   await rule.getByLabel("Design fee").fill("150");
   await rule.getByLabel("Design is free from").fill("20");
-  await expect(rule).toContainText("fewer than 20 sheets gets the ₱150.00 fee");
+  await expect(rule).toContainText("fewer than 20 pieces gets the ₱150.00 fee");
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByText("Saved. Every product now uses these numbers.")).toBeVisible();
   expect(writes.filter((w) => w.table === "settings").map((w) => w.body)).toEqual([expect.objectContaining({ design_fee: 150, design_free_from: 20 })]);
@@ -361,7 +363,7 @@ test("Settings: her rule, ₱125 under 10 sheets", async ({ context, page }) => 
   const sheet = page.getByRole("dialog", { name: "Log an order" });
   await sheet.getByLabel("Add a product").selectOption({ label: "Sticker sheet A4 (₱60.00)" });
   await sheet.getByRole("group", { name: "Sticker sheet A4" }).getByLabel("Pieces").fill("15");
-  await expect(sheet.getByTestId("design-note")).toHaveText("Prints 15 sheets: under 20, so your rule asks ₱150.00 for the design.");
+  await expect(sheet.getByTestId("design-note")).toHaveText("15 pieces: under 20, so your rule asks ₱150.00 for the design.");
   await expect(sheet.getByLabel("Design fee for this order")).toHaveValue("150");
 });
 
