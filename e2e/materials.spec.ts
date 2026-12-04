@@ -1,5 +1,5 @@
 // Materials by kind, the materials on her price list still waiting for a price,
-// specialty sheets that go through the printer, and the ATM paper size. Phone
+// specialty sheets that go through the printer, and ATM size for PVC. Phone
 // width, with the database faked, so nothing reaches Supabase.
 //   npx playwright test e2e/materials.spec.ts
 // Screenshots land in test-results/materials-shots (or SHOTS_DIR).
@@ -164,7 +164,7 @@ test("materials by kind, with the price list's unpriced items to fill in", async
   await expect(page.getByText("Glossy Paper 260 gsm", { exact: true })).toHaveCount(0);
   await shot(page, "2-materials-specialty");
 
-  // Pricing a magnetic sheet that goes through the printer, ATM size
+  // Pricing a magnetic sheet that goes through the printer
   await page.getByRole("link", { name: /Magnetic Sheet/ }).click();
   await expect(page).toHaveURL(/\/materials\/magnet\?show=specialty$/);
   await expect(page.getByRole("heading", { name: "Add its price" })).toBeVisible();
@@ -188,24 +188,43 @@ test("materials by kind, with the price list's unpriced items to fill in", async
   await expect(page.getByRole("link", { name: /Magnetic Sheet/ })).toContainText("₱30.00 a sheet");
   await expect(page.getByTestId("to-price-note")).toHaveText(/1 material is waiting for a price/);
 
-  // ATM is a standard paper size
+  // PVC: a specialty sheet offers ATM among its sizes
+  await page.getByRole("link", { name: /PVC Direct Print/ }).click();
+  await expect(page.getByRole("heading", { name: "Edit material" })).toBeVisible();
+  await page.getByRole("button", { name: "Yes, it goes through the printer" }).click();
+  const sizes = page.locator(".field", { hasText: "Sheet size" }).getByRole("button");
+  await expect(sizes).toHaveText(["A4", "ATM", "A3", "A5", "A6", "Letter", "Legal", "4R", "13x19", "Other"]);
+  await page.getByRole("button", { name: "ATM", exact: true }).click();
+  await shot(page, "4-pvc-atm");
+  await page.getByRole("button", { name: "Save material" }).click();
+  await expect(page).toHaveURL(/\/materials\?show=specialty$/);
+  expect(writes.filter((w) => w.table === "materials").at(-1)).toEqual({
+    method: "PATCH",
+    table: "materials",
+    body: { name: "PVC Direct Print", category: "specialty", pack_price: 222, pack_size: 50, paper_size: "ATM" },
+  });
+  await expect(page.getByRole("link", { name: /PVC Direct Print/ })).toContainText("ATM, 50 in a pack for ₱222.00");
+  await expect(page.getByRole("link", { name: /PVC Direct Print/ })).toContainText("₱4.44 a sheet");
+
+  // ATM is not a paper size
   await page.goto("/materials/new?category=paper");
   await expect(page.getByRole("button", { name: "Paper & Stickers", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: "ATM", exact: true })).toBeVisible();
-  await shot(page, "4-new-paper-atm");
+  await expect(page.getByRole("button", { name: "A4", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "ATM", exact: true })).toHaveCount(0);
 
-  // A product: the magnetic sheet is a sheet to print on, unpriced ones are nowhere, and ATM cards fit 10 to an A4
+  // A product printed on the ATM-size PVC: the PVC and the magnetic sheet are sheets to print on, unpriced ones are nowhere
   await page.goto("/new");
   await page.getByRole("button", { name: "Enter it by hand" }).click();
-  await page.getByLabel("Product name").fill("ATM-size ref magnet");
-  await page.getByRole("button", { name: "ATM", exact: true }).first().click();
+  await page.getByLabel("Product name").fill("PVC ID card");
+  await expect(page.getByRole("button", { name: "ATM", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "+ Add a printed part" }).click();
   const part = page.getByTestId("printed-part").nth(0);
   await expect(part.getByRole("button", { name: "Magnetic Sheet", exact: true })).toBeVisible();
   await expect(part.getByRole("button", { name: "RC Photo Paper", exact: true })).toHaveCount(0);
-  await part.getByRole("button", { name: "Magnetic Sheet", exact: true }).click();
-  await expect(part.getByText("ATM fits 10 to one A4 sheet")).toBeVisible();
+  await part.getByRole("button", { name: "PVC Direct Print", exact: true }).click();
+  // Ink is worked out for the sheet's own size, so this per-side printer asks its ATM price once
+  await expect(page.getByText(/Ink price needed once · ATM full color on Epson L3210/)).toBeVisible();
   const extras = page.getByRole("region", { name: "Binding and extras" });
   await expect(extras.getByText("Keychain Ring")).toHaveCount(0);
-  await shot(page, "5-product-magnet");
+  await shot(page, "5-product-pvc");
 });

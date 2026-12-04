@@ -8,6 +8,7 @@ import {
   CATEGORY_LABEL,
   MACHINE_KIND_LABEL,
   PAPER_SIZES,
+  SPECIALTY_SIZES,
   type Category,
   type Ink,
   type InkRate,
@@ -26,19 +27,22 @@ export function SizeChips({
   onChange,
   label = "Paper size",
   ai,
+  sizes = PAPER_SIZES,
 }: {
   value: string | null;
   onChange: (s: string) => void;
   label?: string;
   ai?: boolean;
+  /** The sizes offered as one tap; anything else goes under Other. */
+  sizes?: readonly string[];
 }) {
-  const known = PAPER_SIZES.some((s) => norm(s) === norm(value));
+  const known = sizes.some((s) => norm(s) === norm(value));
   const [other, setOther] = useState(!known && !!value);
   return (
     <div className="field">
       <span className="label">{label}</span>
       <div className="chips">
-        {PAPER_SIZES.map((s) => (
+        {sizes.map((s) => (
           <Chip key={s} on={norm(value) === norm(s)} ai={ai} onClick={() => (setOther(false), onChange(s))}>
             {s}
           </Chip>
@@ -170,7 +174,13 @@ export function MaterialForm({
           </span>
         </div>
       )}
-      {hasSize && <SizeChips label={category === "paper" ? "Paper size" : "Sheet size"} value={paperSize} onChange={setPaperSize} />}
+      {hasSize &&
+        (category === "paper" ? (
+          <SizeChips label="Paper size" value={paperSize} onChange={setPaperSize} />
+        ) : (
+          // Specialty sheets also come in ATM size (PVC).
+          <SizeChips key="specialty" label="Sheet size" sizes={SPECIALTY_SIZES} value={paperSize} onChange={setPaperSize} />
+        ))}
       <AmountInput label="Pack price" prefix="₱" value={packPrice} onChange={setPackPrice} placeholder="0.00" name="pack-price" />
       <div className="field">
         <AmountInput

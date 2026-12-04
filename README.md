@@ -50,9 +50,10 @@ printer** and pick their sheet size; printed parts can then use them as their
 sheet, with ink worked out from that size, just like paper. Sintra board and the
 like say **No** and are used per piece.
 
-**Paper sizes.** A4, A3, A5, A6, Letter, Legal, 4R, **ATM** (the bank card and
-ID size, 85.6 x 54 mm) and 13x19 are one tap; **Other** takes any size typed in
-inches, cm or mm. ATM works everywhere a size does: a product of ATM size on A4
+**Sizes.** Paper is A4, A3, A5, A6, Letter, Legal, 4R or 13x19 in one tap.
+A specialty sheet offers the same sizes plus **ATM**, the bank card and ID size
+(85.6 x 54 mm) that PVC sheets come in. **Other** takes any size typed in inches,
+cm or mm, and "ATM" typed there is understood too, so an ATM-size product on A4
 sheets is offered 10 to a sheet.
 
 **Machines.** Printers, laminators, cutting machines (Cricut and the like),

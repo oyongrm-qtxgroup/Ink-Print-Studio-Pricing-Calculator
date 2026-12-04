@@ -259,5 +259,10 @@ export function itemsOf(lib: Pick<Library, "materials">): (Material & { category
   return lib.materials.filter((m): m is Material & { category: ItemCategory } => m.category !== "paper");
 }
 
-/** ATM is the bank card and ID size (85.6 x 54 mm): PVC cards and pre-cut card stock. */
-export const PAPER_SIZES = ["A4", "A3", "A5", "A6", "Letter", "Legal", "4R", "ATM", "13x19"] as const;
+export const PAPER_SIZES = ["A4", "A3", "A5", "A6", "Letter", "Legal", "4R", "13x19"] as const;
+
+/**
+ * Sizes a specialty sheet comes in: the paper sizes, and ATM, the bank card and
+ * ID size (85.6 x 54 mm) that PVC sheets are sold in.
+ */
+export const SPECIALTY_SIZES = ["A4", "ATM", "A3", "A5", "A6", "Letter", "Legal", "4R", "13x19"] as const;
