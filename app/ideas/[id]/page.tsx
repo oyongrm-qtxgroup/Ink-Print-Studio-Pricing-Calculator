@@ -4,6 +4,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useReady } from "@/components/AppProvider";
 import { CostBar, Drawing, NotReady, Palette, postAi, PriceLadder, Thinking, TimeBar, Timeline, VARIANT_CHOICES, VARIANT_STEPS, VersionCard } from "@/components/ideas";
+import { Fab } from "@/components/Fab";
 import { MaterialForm } from "@/components/forms";
 import { CATEGORY_ICON, Icon } from "@/components/icons";
 import { Chip, ErrorText, MarginPill, Screen, Sheet, Spinner, Stepper, Tabs, Tile, TopBar } from "@/components/ui";
@@ -191,7 +192,7 @@ function IdeaView() {
   }
 
   return (
-    <div className="app has-tabs">
+    <div className="app has-tabs has-fab">
       <TopBar title={idea.title} back={back} />
       <div className="body idea-page">
         {idea.variant_of && (
@@ -471,7 +472,8 @@ function IdeaView() {
         )}
 
         <div className="stack idea-actions">
-          <button type="button" className="btn" onClick={makeProduct} data-testid="make-product">
+          {/* On a phone this is the floating button, so it is never a long scroll away. */}
+          <button type="button" className="btn wide-only" onClick={makeProduct} data-testid="make-product">
             {made ? "Make another version" : "Make it a product"}
           </button>
           <div className="btn-row">
@@ -506,6 +508,7 @@ function IdeaView() {
           />
         </Sheet>
       )}
+      <Fab label={made ? "Make another version" : "Make it a product"} onClick={makeProduct} testId="make-product-fab" />
       <Tabs />
     </div>
   );

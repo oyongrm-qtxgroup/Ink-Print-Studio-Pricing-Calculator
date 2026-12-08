@@ -3,10 +3,17 @@
 // and numbers outside sensible ranges become questions for her instead.
 import type { Draft } from "../draft";
 import { fromTemplate, newKey, norm, onlyPrinter } from "../recipe";
-import { itemsOf, sheetsOf, type AiField, type Library, type Part, type Product } from "../types";
+import { sizeInMm } from "../ink";
+import { canonicalSize } from "../sizes";
+import { itemsOf, PRODUCT_KINDS, sheetsOf, type AiField, type Library, type Part, type Product } from "../types";
 import type { LibraryNames, ModelDraft } from "./schema";
 
 const clean = (s: unknown, max: number) => (typeof s === "string" ? s.trim().replace(/\s+/g, " ").slice(0, max) : "");
+
+/** One of her kinds of product, as the chip spells it ("photo print" → "Photo print"); anything else as written. */
+function kindName(t: string): string {
+  return PRODUCT_KINDS.find((k) => norm(k) === norm(t)) ?? t;
+}
 
 export function libraryNames(lib: Library, templates: Product[]): LibraryNames {
   return {
@@ -64,8 +71,9 @@ export function sanitizeModelDraft(raw: ModelDraft, names: LibraryNames): { draf
   return {
     draft: {
       product_name: clean(raw.product_name, 120),
-      product_type: clean(raw.product_type, 60),
-      size_options: (raw.size_options ?? []).map((s) => clean(s, 20)).filter(Boolean).slice(0, 2),
+      product_type: kindName(clean(raw.product_type, 60)),
+      // Sizes by the names her chips use ("5x7" is 5R, "short bond" is Letter), each once.
+      size_options: [...new Set((raw.size_options ?? []).map((s) => canonicalSize(clean(s, 20), sizeInMm)).filter(Boolean))].slice(0, 2),
       size_confidence: raw.size_confidence,
       parts,
       template_match: tm && templateName ? { name: templateName, confidence: tm.confidence } : null,

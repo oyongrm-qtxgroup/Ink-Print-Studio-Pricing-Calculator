@@ -1,14 +1,13 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { electricityCost, peso, rate, ratePerKwh, round2, shopOverheadPerMinute, unitPrice, wearPerMonth, wearPerSide } from "@/lib/calc";
 import { deleteInkRate, saveInkRate, saveInks, saveMachine, saveMaterial } from "@/lib/data";
-import { DEFAULT_ML_FULL_A4, INK_SETS, inkCostPerSide, inkPricePerMl, isBlackInk } from "@/lib/ink";
+import { DEFAULT_ML_FULL_A4, INK_SETS, inkCostPerSide, inkPricePerMl, isBlackInk, sizeInMm } from "@/lib/ink";
+import { groupOf, SIZE_GROUP_LABEL, SIZE_GROUPS, sizeNote, sizesOf, type SizeGroup } from "@/lib/sizes";
 import { norm } from "@/lib/recipe";
 import {
   CATEGORY_LABEL,
   MACHINE_KIND_LABEL,
-  PAPER_SIZES,
-  SPECIALTY_SIZES,
   type Category,
   type Ink,
   type InkRate,
@@ -22,44 +21,110 @@ import { AmountInput, Chip, ErrorText } from "./ui";
 
 const PACK_SIZES = [1, 10, 25, 50, 100, 250, 500];
 
+type SizeTab = SizeGroup | "other";
+
+/**
+ * Pick a size in one or two taps: a row of kinds (Paper, Photo, ID & cards,
+ * Other), then the sizes of that kind. Other takes any size typed. Under it, a
+ * line says what the picked size is ("5R is 5 x 7 in"), or that a typed size
+ * cannot be read.
+ */
 export function SizeChips({
   value,
   onChange,
   label = "Paper size",
   ai,
-  sizes = PAPER_SIZES,
+  groups = SIZE_GROUPS.paper,
+  prefer,
+  suggested,
+  ask,
 }: {
   value: string | null;
   onChange: (s: string) => void;
   label?: string;
   ai?: boolean;
-  /** The sizes offered as one tap; anything else goes under Other. */
-  sizes?: readonly string[];
+  /** The kinds of sizes offered as one tap; anything else goes under Other. */
+  groups?: readonly SizeGroup[];
+  /** The kind to open on while no size is picked (Photo for a photo print). */
+  prefer?: SizeGroup;
+  /** The AI's guesses, offered first. */
+  suggested?: string[];
+  /** Still to be answered: shown as a question. */
+  ask?: boolean;
 }) {
-  const known = sizes.some((s) => norm(s) === norm(value));
-  const [other, setOther] = useState(!known && !!value);
+  const picked = groupOf(value, groups);
+  const firstGuess = groupOf(suggested?.[0], groups);
+  const start: SizeTab = picked ?? (value?.trim() ? "other" : (firstGuess ?? (prefer && groups.includes(prefer) ? prefer : groups[0])));
+  const [tab, setTab] = useState<SizeTab>(start);
+  // A size picked from outside (an AI guess) opens its kind; so does a new
+  // product kind while no size is picked. Typing under Other stays there.
+  const follow = picked ?? (value?.trim() ? null : prefer && groups.includes(prefer) ? prefer : null);
+  useEffect(() => {
+    if (follow) setTab((t) => (t === "other" ? t : follow));
+  }, [follow]);
+
+  const mm = sizeInMm(value);
+  const note = sizeNote(value, mm);
+  const unreadable = !!value?.trim() && !mm;
+  const chips = sizesOf(groups).filter((s) => s.group === tab);
+
   return (
-    <div className="field">
+    <div className={ask ? "ask" : "field"} data-testid="size-field">
       <span className="label">{label}</span>
-      <div className="chips">
-        {sizes.map((s) => (
-          <Chip key={s} on={norm(value) === norm(s)} ai={ai} onClick={() => (setOther(false), onChange(s))}>
-            {s}
-          </Chip>
+      {suggested && suggested.length > 0 && (
+        <div className="stack" style={{ gap: 6 }}>
+          <span className="help">The AI thinks it is</span>
+          <div className="chips">
+            {suggested.map((s) => (
+              <Chip key={s} suggest on={norm(value) === norm(s)} onClick={() => onChange(s)}>
+                {s}
+              </Chip>
+            ))}
+          </div>
+          <span className="help">or pick any size:</span>
+        </div>
+      )}
+      <div className="segmented size-tabs" role="group" aria-label={`${label}: kind of size`}>
+        {[...groups, "other" as const].map((g) => (
+          <button
+            key={g}
+            type="button"
+            aria-pressed={tab === g}
+            className={(g === "other" ? !picked && !!value?.trim() : picked === g) ? "has-pick" : undefined}
+            onClick={() => setTab(g)}
+          >
+            {g === "other" ? "Other" : SIZE_GROUP_LABEL[g]}
+          </button>
         ))}
-        <Chip on={other} onClick={() => setOther(true)}>
-          Other
-        </Chip>
       </div>
-      {other && (
+      {tab === "other" ? (
         <div className="input">
           <input
             aria-label="Other paper size"
             placeholder="e.g. 8.5x13 (inches) or 10x15 cm"
-            value={known ? "" : value ?? ""}
+            value={picked ? "" : value ?? ""}
             onChange={(e) => onChange(e.target.value.slice(0, 20))}
           />
         </div>
+      ) : (
+        <div className="chips">
+          {chips.map((s) => (
+            <Chip key={s.name} on={norm(value) === norm(s.name)} ai={ai} onClick={() => onChange(s.name)}>
+              {s.name}
+            </Chip>
+          ))}
+        </div>
+      )}
+      {unreadable ? (
+        <span className="help text-warn" data-testid="size-note">
+          The app cannot read “{value!.trim()}” as a size, so ink and pieces per sheet cannot be worked out. Type it like 8.5x13 (inches), 10x15 cm or 90x50 mm.
+        </span>
+      ) : (
+        note && (
+          <span className="help" data-testid="size-note">
+            {note}
+          </span>
+        )
       )}
     </div>
   );
@@ -178,8 +243,8 @@ export function MaterialForm({
         (category === "paper" ? (
           <SizeChips label="Paper size" value={paperSize} onChange={setPaperSize} />
         ) : (
-          // Specialty sheets also come in ATM size (PVC).
-          <SizeChips key="specialty" label="Sheet size" sizes={SPECIALTY_SIZES} value={paperSize} onChange={setPaperSize} />
+          // Specialty sheets also come in card sizes: ATM for PVC.
+          <SizeChips key="specialty" label="Sheet size" groups={SIZE_GROUPS.specialty} value={paperSize} onChange={setPaperSize} />
         ))}
       <AmountInput label="Pack price" prefix="₱" value={packPrice} onChange={setPackPrice} placeholder="0.00" name="pack-price" />
       <div className="field">
@@ -525,7 +590,7 @@ export function MachineForm({
               <p className="help">One price per printed side for each paper size and color.</p>
               {rates.map((r, i) => (
                 <div key={r.key} className="part" data-testid={`ink-rate-${i}`}>
-                  <SizeChips value={r.paper_size} onChange={(s) => update(r.key, { paper_size: s })} />
+                  <SizeChips groups={SIZE_GROUPS.inkRate} value={r.paper_size} onChange={(s) => update(r.key, { paper_size: s })} />
                   <div className="field">
                     <span className="label">Color</span>
                     <div className="chips">

@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useReady } from "@/components/AppProvider";
+import { Fab } from "@/components/Fab";
 import { BudgetMeter, NotReady, SeasonCard, YearMap } from "@/components/ideas";
 import { Icon } from "@/components/icons";
 import { ErrorText, Screen, Spinner, Tabs, TopBar } from "@/components/ui";
@@ -51,7 +52,7 @@ function IdeasHome() {
   );
 
   return (
-    <div className="app has-tabs">
+    <div className="app has-tabs has-fab">
       <TopBar title="Ideas" aside="for every season" action={askAction} />
       <div className="body">
         <section className="ask-card" aria-labelledby="ask-title">
@@ -91,6 +92,7 @@ function IdeasHome() {
           </Link>
         )}
       </div>
+      <Fab label="Ask for ideas" href="/ideas/ask" />
       <Tabs />
     </div>
   );

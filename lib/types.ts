@@ -273,10 +273,21 @@ export function itemsOf(lib: Pick<Library, "materials">): (Material & { category
   return lib.materials.filter((m): m is Material & { category: ItemCategory } => m.category !== "paper");
 }
 
-export const PAPER_SIZES = ["A4", "A3", "A5", "A6", "Letter", "Legal", "4R", "13x19"] as const;
+// The sizes each place offers are in lib/sizes.ts (SIZE_GROUPS).
 
-/**
- * Sizes a specialty sheet comes in: the paper sizes, and ATM, the bank card and
- * ID size (85.6 x 54 mm) that PVC sheets are sold in.
- */
-export const SPECIALTY_SIZES = ["A4", "ATM", "A3", "A5", "A6", "Letter", "Legal", "4R", "13x19"] as const;
+/** Kinds of product offered as one tap, in order; anything else is kept as typed. */
+export const PRODUCT_KINDS: string[] = [
+  "Calendar",
+  "Sticker sheet",
+  "Invitation set",
+  "Greeting card",
+  "Planner",
+  "Notebook",
+  "Photo print",
+  "ID photo",
+  "ID card",
+  "Calling card",
+  "Ref magnet",
+  "Keychain",
+  "Other",
+];

@@ -47,6 +47,7 @@ const PATHS = {
   ),
   back: <path d="M15 18l-6-6 6-6" />,
   plus: <path d="M12 5v14M5 12h14" />,
+  close: <path d="M6 6l12 12M18 6L6 18" />,
   camera: (
     <>
       <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
@@ -176,6 +177,26 @@ const PATHS = {
       <path d="M5 18a3 3 0 0 1 3-3h11" />
     </>
   ),
+  idcard: (
+    <>
+      <rect x="2" y="5" width="20" height="14" rx="2" />
+      <circle cx="8" cy="12" r="2.5" />
+      <path d="M13 10h5M13 14h4" />
+    </>
+  ),
+  magnet: (
+    <>
+      <path d="M5 3h4v8a3 3 0 0 0 6 0V3h4v8a7 7 0 0 1-14 0z" />
+      <path d="M5 7h4M15 7h4" />
+    </>
+  ),
+  keychain: (
+    <>
+      <circle cx="7" cy="7" r="4" />
+      <path d="M10 10l2 2" />
+      <path d="M12 12h7a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-5a2 2 0 0 1-2-2z" />
+    </>
+  ),
   photo: (
     <>
       <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -247,7 +268,15 @@ export function productIcon(type: string | null): IconName {
     case "Notebook":
       return "book";
     case "Photo print":
+    case "ID photo":
       return "photo";
+    case "ID card":
+    case "Calling card":
+      return "idcard";
+    case "Ref magnet":
+      return "magnet";
+    case "Keychain":
+      return "keychain";
     default:
       return "paper";
   }

@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useReady } from "@/components/AppProvider";
+import { Fab } from "@/components/Fab";
 import { Icon, productIcon } from "@/components/icons";
 import { MarginPill, Screen, Tabs, TopBar } from "@/components/ui";
 import { averageMargin, marginLevel, peso, percent } from "@/lib/calc";
@@ -47,7 +48,7 @@ function Products() {
   }, [sb, firstPhotos]);
 
   return (
-    <div className="app has-tabs">
+    <div className="app has-tabs has-fab">
       <TopBar
         title="Products"
         aside={`${products.length} saved`}
@@ -117,11 +118,8 @@ function Products() {
             })}
           </div>
         )}
-        <div className="spacer" />
-        <Link className="btn mobile-only" href="/new">
-          + New product
-        </Link>
       </div>
+      <Fab label="New product" href="/new" />
       <Tabs />
     </div>
   );

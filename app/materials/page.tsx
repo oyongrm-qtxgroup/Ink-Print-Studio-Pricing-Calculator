@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef } from "react";
 import { useReady } from "@/components/AppProvider";
+import { Fab } from "@/components/Fab";
 import { COLOR_LABEL, inkSwatch } from "@/components/forms";
 import { CATEGORY_ICON, MACHINE_ICON } from "@/components/icons";
 import { Screen, Swatch, Tabs, Tile, TopBar } from "@/components/ui";
@@ -43,9 +44,32 @@ function Materials() {
     strip.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [filter]);
 
+  // What can be added from this filter: a material (of the kind shown), a machine, or either from All.
+  const addMaterial = filter === "all" || isCategory ? withFilter("/materials/new", filter, isCategory ? { category: filter } : {}) : null;
+  const addMachine = filter === "all" || filter === "machines" ? withFilter("/machines/new", filter) : null;
+
   return (
-    <div className="app has-tabs">
-      <TopBar title="Materials" aside="prices used everywhere" />
+    <div className={`app has-tabs${addMaterial || addMachine ? " has-fab" : ""}`}>
+      <TopBar
+        title="Materials"
+        aside="prices used everywhere"
+        action={
+          (addMaterial || addMachine) && (
+            <div className="btn-row">
+              {addMaterial && (
+                <Link className="btn ghost small" href={addMaterial}>
+                  + Material
+                </Link>
+              )}
+              {addMachine && (
+                <Link className="btn ghost small" href={addMachine}>
+                  + Machine
+                </Link>
+              )}
+            </div>
+          )
+        }
+      />
       <div className="filter-bar">
         <div className="filter-strip" role="group" aria-label="Show" ref={strip}>
           {groups.map((g) => (
@@ -64,21 +88,6 @@ function Materials() {
         </div>
       </div>
       <div className="body">
-        {(filter === "all" || isCategory || filter === "machines") && (
-          <div className="btn-row actions-top">
-            {(filter === "all" || isCategory) && (
-              <Link className="btn ghost small" href={withFilter("/materials/new", filter, isCategory ? { category: filter } : {})}>
-                + Material
-              </Link>
-            )}
-            {(filter === "all" || filter === "machines") && (
-              <Link className="btn ghost small" href={withFilter("/machines/new", filter)}>
-                + Machine
-              </Link>
-            )}
-          </div>
-        )}
-
         {toPrice.length > 0 && (filter === "all" || toPrice.some((t) => t.category === filter)) && (
           <p className="help" data-testid="to-price-note">
             {(() => {
@@ -244,6 +253,19 @@ function Materials() {
           </p>
         )}
       </div>
+      {addMaterial && addMachine ? (
+        <Fab
+          label="Add"
+          choices={[
+            { label: "New material", icon: "paper", href: addMaterial },
+            { label: "New machine", icon: "printer", href: addMachine },
+          ]}
+        />
+      ) : addMaterial ? (
+        <Fab label="New material" href={addMaterial} />
+      ) : addMachine ? (
+        <Fab label="New machine" href={addMachine} />
+      ) : null}
       <Tabs />
     </div>
   );

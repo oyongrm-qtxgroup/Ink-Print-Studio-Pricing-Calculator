@@ -27,7 +27,7 @@ export const ModelPart = z.object({
 export const ModelDraft = z.object({
   product_name: z.string(),
   product_type: z.string(),
-  size_options: z.array(z.string()).describe("Likely finished size names (A4, A3, A5, Letter, 4R ...), best first, at most 2."),
+  size_options: z.array(z.string()).describe("Likely finished size names (A4, A5, Long, 4R, 5R, 2x2, ATM ...), best first, at most 2."),
   size_confidence: Confidence,
   parts: z.array(ModelPart),
   template_match: z

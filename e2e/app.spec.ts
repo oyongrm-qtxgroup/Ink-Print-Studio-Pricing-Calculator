@@ -151,7 +151,7 @@ test("add a product by hand, with no photos and no AI", async () => {
   await expect(page.getByText("₱12.00 each")).toBeVisible();
 
   await page.goto("/");
-  await page.getByRole("link", { name: "+ New product" }).click();
+  await page.getByRole("link", { name: "New product", exact: true }).click();
   await page.getByRole("button", { name: "Enter it by hand" }).click();
   await expect(page.getByRole("heading", { name: "What is it made of?" })).toBeVisible();
 
@@ -405,7 +405,8 @@ test("with no AI key, the photo step falls back to manual entry", async () => {
 test("machines: a six-ink printer, a laminator and electricity from the bill", async () => {
   // A printer priced from its six ink bottles, worn down over four years
   await page.goto("/materials");
-  await page.getByRole("link", { name: "+ Machine" }).click();
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("link", { name: "New machine", exact: true }).click();
   await expect(page.getByRole("button", { name: "Printer", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByLabel("Printer name").fill("Photo printer A3");
   await page.getByRole("button", { name: "6 inks" }).click();
@@ -425,7 +426,8 @@ test("machines: a six-ink printer, a laminator and electricity from the bill", a
   await expect(page.getByText("6 inks: Black ₱5.5571/ml", { exact: false })).toBeVisible();
 
   // A laminator: no inks, no pages, just price, years and power
-  await page.getByRole("link", { name: "+ Machine" }).click();
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("link", { name: "New machine", exact: true }).click();
   await page.getByRole("button", { name: "Laminator" }).click();
   await expect(page.getByText("How many inks does it take?")).toHaveCount(0);
   await page.getByLabel("Machine name").fill("A3 laminator");
@@ -592,7 +594,7 @@ test("materials: filter pills by kind, with counts", async () => {
   await expect(page.getByText("Wire-o and hanger", { exact: true })).toHaveCount(0);
   await expect(page.getByText("A3 laminator", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Shop overhead", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "+ Machine" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "New machine", exact: true })).toHaveCount(0);
 
   // Opening a paper and going back lands on the same filter
   await page.getByRole("link", { name: /Gloss paper 200gsm A3/ }).click();
@@ -602,7 +604,7 @@ test("materials: filter pills by kind, with counts", async () => {
   await expect(show.getByRole("button", { name: "Paper & Stickers 2", exact: true })).toHaveAttribute("aria-pressed", "true");
 
   // Adding from the Paper filter starts on Paper and comes back to it
-  await page.getByRole("link", { name: "+ Material" }).click();
+  await page.getByRole("link", { name: "New material", exact: true }).click();
   await expect(page.getByRole("button", { name: "Paper & Stickers", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByLabel("Name").fill("Kraft paper A4");
   await page.getByRole("button", { name: "A4", exact: true }).click();
@@ -618,7 +620,7 @@ test("materials: filter pills by kind, with counts", async () => {
   await show.getByRole("button", { name: "Machines 3", exact: true }).click();
   await expect(page.getByText("A3 laminator", { exact: true })).toBeVisible();
   await expect(page.getByText("Kraft paper A4", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "+ Material" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "New material", exact: true })).toHaveCount(0);
   await show.getByRole("button", { name: "Shop costs 4", exact: true }).click();
   await expect(page.getByText("Shop overhead", { exact: true })).toBeVisible();
   await expect(page.getByTestId("machine-wear-total")).toBeVisible();
@@ -642,7 +644,7 @@ test("orders: log them, see sales by month and best sellers, change and delete t
   await expect(page.getByRole("heading", { name: "No sales yet" })).toBeVisible();
 
   // Today: 20 calendars at full price and 12 laminated cards at a discount
-  await page.getByRole("button", { name: "+ Log an order" }).click();
+  await page.getByRole("button", { name: "Log an order", exact: true }).click();
   let sheet = page.getByRole("dialog", { name: "Log an order" });
   await expect(sheet.getByLabel("Order date")).toHaveValue(today);
   await sheet.getByLabel("Customer name (optional)").fill("Ana Santos");
@@ -667,7 +669,7 @@ test("orders: log them, see sales by month and best sellers, change and delete t
   await expect(sheet).toHaveCount(0);
 
   // Last month: 40 invitation sets, a product still missing an answer (its printer was deleted)
-  await page.getByRole("button", { name: "+ Log an order" }).click();
+  await page.getByRole("button", { name: "Log an order", exact: true }).click();
   sheet = page.getByRole("dialog", { name: "Log an order" });
   await sheet.getByLabel("Order date").fill(`${lastMonthKey}-15`);
   await sheet.getByLabel("Add a product").selectOption({ label: "Invitation set A3 (₱150.00)" });
@@ -763,7 +765,7 @@ test("orders: log them, see sales by month and best sellers, change and delete t
   // Log one straight from a product
   await page.getByRole("link", { name: "Products" }).click();
   await page.getByTestId("product-list").getByText("Laminated photo card A3").click();
-  await page.getByRole("button", { name: "Log an order of this" }).click();
+  await page.getByRole("button", { name: "Log an order", exact: true }).click();
   sheet = page.getByRole("dialog", { name: "Log an order" });
   const fromProduct = sheet.getByRole("group", { name: "Laminated photo card A3" });
   await expect(fromProduct.getByLabel("Price per piece")).toHaveValue("120");
@@ -806,7 +808,7 @@ test("orders: paid, partly paid or not paid yet", async () => {
   await expect(page.getByTestId("kpi-sales")).toHaveText("₱10,670.00");
 
   // the new-order sheet starts on not paid yet
-  await page.getByRole("button", { name: "+ Log an order" }).click();
+  await page.getByRole("button", { name: "Log an order", exact: true }).click();
   let sheet = page.getByRole("dialog", { name: "Log an order" });
   await expect(sheet.getByRole("group", { name: "Payment" }).getByRole("button", { name: "Not paid yet" })).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Escape");

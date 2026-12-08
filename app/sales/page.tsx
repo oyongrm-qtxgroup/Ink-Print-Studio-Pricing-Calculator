@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useReady } from "@/components/AppProvider";
+import { Fab } from "@/components/Fab";
 import { OrderSheet } from "@/components/OrderSheet";
 import { OrdersNotReady, plural, UnpaidNote } from "@/components/Orders";
 import { SalesChart } from "@/components/SalesChart";
@@ -54,7 +55,7 @@ function Sales() {
   const lastMonthName = monthLabel(addMonths(monthKey(today), -1), true).split(" ")[0];
 
   return (
-    <div className="app has-tabs">
+    <div className="app has-tabs has-fab">
       <TopBar
         title="Sales"
         aside={plural(orders.length, "order", "orders")}
@@ -65,10 +66,6 @@ function Sales() {
         }
       />
       <div className="body">
-        <button type="button" className="btn mobile-only" onClick={() => setLogging(true)}>
-          + Log an order
-        </button>
-
         {orders.length === 0 ? (
           <div className="empty">
             <Tile kind="shop" icon="receipt" />
@@ -231,6 +228,7 @@ function Sales() {
           </>
         )}
       </div>
+      <Fab label="Log an order" onClick={() => setLogging(true)} />
       {logging && <OrderSheet onClose={() => setLogging(false)} />}
       <Tabs />
     </div>

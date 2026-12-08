@@ -487,6 +487,53 @@ input[type="range"] { width: 100%; accent-color: var(--cyan); margin: 0; height:
 .segmented { display: flex; background: var(--paper); border-radius: 12px; padding: 4px; gap: 4px; }
 .segmented button { flex: 1; min-height: 44px; border: 0; border-radius: 9px; background: transparent; font-weight: 600; color: var(--ink-2); }
 .segmented button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1.5px var(--line-strong); }
+/* Size kinds above the size chips: Paper, Photo, ID & cards, Other. A dot marks the kind the picked size is in. */
+.size-tabs button { flex: 1 1 auto; font-size: 15px; padding: 0 10px; white-space: nowrap; position: relative; }
+.size-tabs button.has-pick::after {
+  content: ""; position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--cyan);
+}
+
+/* ---------- floating action button (phone and tablet) ---------- */
+/* The screen's main action, always bottom right above the tabs. It slides
+   away while the page scrolls down and comes back on the way up. */
+.fab {
+  --fab-gap: 16px;
+  position: fixed; z-index: 25;
+  right: max(var(--fab-gap), calc((100vw - 520px) / 2 + var(--fab-gap)));
+  bottom: calc(72px + var(--fab-gap) + env(safe-area-inset-bottom, 0px));
+  display: flex; flex-direction: column; align-items: flex-end; gap: 12px;
+  transition: transform 220ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms ease;
+}
+.fab.no-tabs { bottom: calc(var(--fab-gap) + env(safe-area-inset-bottom, 0px)); }
+.fab.away { transform: translateY(calc(100% + 32px)); opacity: 0; pointer-events: none; }
+.fab-main {
+  display: inline-flex; align-items: center; gap: 10px;
+  min-height: 56px; padding: 0 22px 0 18px; border: 0; border-radius: 18px;
+  background: var(--cyan); color: var(--on-accent);
+  font-weight: 600; font-size: 17px; text-decoration: none; white-space: nowrap;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 0.22), 0 2px 4px rgb(0 0 0 / 0.14);
+}
+.fab-main:active { filter: brightness(0.92); }
+.fab-scrim { position: fixed; inset: 0; z-index: 24; background: rgb(0 0 0 / 0.32); }
+.fab-menu { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+.fab-choice {
+  display: inline-flex; align-items: center; gap: 12px; min-height: 48px;
+  color: var(--ink); text-decoration: none; font-weight: 600; font-size: 16px;
+}
+.fab-choice span { background: var(--surface); padding: 8px 14px; border-radius: 10px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.18); }
+.fab-choice i {
+  display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; margin-right: 4px;
+  border-radius: 14px; background: var(--surface); color: var(--cyan); box-shadow: 0 3px 10px rgb(0 0 0 / 0.2);
+}
+/* Room under the last row, so the button never covers it at the end of the page. */
+.app.has-fab .body { padding-bottom: 96px; }
+@media (prefers-reduced-motion: reduce) {
+  .fab { transition: opacity 120ms linear; }
+  .fab.away { transform: none; }
+}
+/* Shown on a laptop or desktop only (a phone has the floating button instead). */
+.wide-only { display: none !important; }
+
 .empty { text-align: center; padding: 32px 12px; display: flex; flex-direction: column; gap: 12px; align-items: center; color: var(--ink-2); }
 .empty h2 { color: var(--ink); font-size: 22px; font-weight: 700; }
 .empty .tile { width: 56px; height: 56px; border-radius: 14px; }
@@ -605,6 +652,7 @@ input[type="range"] { width: 100%; accent-color: var(--cyan); margin: 0; height:
 /* ---------- tablet: a wider column, tabs still at the bottom ---------- */
 @media (min-width: 600px) and (max-width: 899.98px) {
   .app, .tabs, .actionbar, .sheet { max-width: 720px; }
+  .fab { right: max(var(--fab-gap), calc((100vw - 720px) / 2 + var(--fab-gap))); }
 }
 
 /* ---------- laptop and desktop: sidebar, wide content ---------- */
@@ -664,8 +712,12 @@ input[type="range"] { width: 100%; accent-color: var(--cyan); margin: 0; height:
   .top-action { display: block; }
   .top-action .btn.small { min-height: 46px; padding: 0 20px; }
   .mobile-only { display: none !important; }
-  .actions-top { justify-content: flex-end; }
-  .actions-top > * { flex: none; }
+  .wide-only { display: flex !important; }
+  /* The main action is in the header here, so no floating button. */
+  .fab, .fab-scrim { display: none; }
+  .app.has-fab .body { padding-bottom: 56px; }
+  .top-action .btn-row { gap: 10px; }
+  .top-action .btn-row > * { flex: none; }
 
   /* Lists use the width. */
   .product-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
