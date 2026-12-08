@@ -186,7 +186,7 @@ test("a small order gets the design fee by itself, a big one does not, and she c
   await openApp(context, page, db, writes);
 
   await page.goto("/orders");
-  await page.getByRole("button", { name: "+ Log an order" }).first().click();
+  await page.getByRole("button", { name: "Log an order", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "Log an order" });
   const design = sheet.getByRole("group", { name: "Design fee" });
   const note = sheet.getByTestId("design-note");
@@ -304,7 +304,7 @@ test("a design-only order: a layout with no printing", async ({ context, page })
   await openApp(context, page, db, writes);
 
   await page.goto("/orders");
-  await page.getByRole("button", { name: "+ Log an order" }).first().click();
+  await page.getByRole("button", { name: "Log an order", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "Log an order" });
   await sheet.getByLabel("Customer name (optional)").fill("Dan");
   await sheet.getByRole("group", { name: "Design fee" }).getByRole("button", { name: "Design fee", exact: true }).click();
@@ -359,7 +359,7 @@ test("Settings: her rule, ₱125 under 10 pieces", async ({ context, page }) => 
 
   // The new rule is used on the next order
   await page.goto("/orders");
-  await page.getByRole("button", { name: "+ Log an order" }).first().click();
+  await page.getByRole("button", { name: "Log an order", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "Log an order" });
   await sheet.getByLabel("Add a product").selectOption({ label: "Sticker sheet A4 (₱60.00)" });
   await sheet.getByRole("group", { name: "Sticker sheet A4" }).getByLabel("Pieces").fill("15");
@@ -374,7 +374,7 @@ test("before the database update, nothing about design fees shows", async ({ con
 
   await page.goto("/orders");
   await expect(page.getByTestId("order-list").getByRole("button", { name: /Old Order/ })).toContainText("Sticker sheet A4 × 3");
-  await page.getByRole("button", { name: "+ Log an order" }).first().click();
+  await page.getByRole("button", { name: "Log an order", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "Log an order" });
   await sheet.getByLabel("Add a product").selectOption({ label: "Sticker sheet A4 (₱60.00)" });
   await expect(sheet.getByTestId("design-fee")).toHaveCount(0);

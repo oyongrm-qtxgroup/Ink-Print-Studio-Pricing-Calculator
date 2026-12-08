@@ -188,13 +188,17 @@ test("materials by kind, with the price list's unpriced items to fill in", async
   await expect(page.getByRole("link", { name: /Magnetic Sheet/ })).toContainText("₱30.00 a sheet");
   await expect(page.getByTestId("to-price-note")).toHaveText(/1 material is waiting for a price/);
 
-  // PVC: a specialty sheet offers ATM among its sizes
+  // PVC: a specialty sheet offers ATM among its card sizes
   await page.getByRole("link", { name: /PVC Direct Print/ }).click();
   await expect(page.getByRole("heading", { name: "Edit material" })).toBeVisible();
   await page.getByRole("button", { name: "Yes, it goes through the printer" }).click();
-  const sizes = page.locator(".field", { hasText: "Sheet size" }).getByRole("button");
-  await expect(sizes).toHaveText(["A4", "ATM", "A3", "A5", "A6", "Letter", "Legal", "4R", "13x19", "Other"]);
+  const sheetSize = page.getByTestId("size-field");
+  await expect(sheetSize.getByRole("group", { name: /kind of size/ }).getByRole("button")).toHaveText(["Paper", "Photo", "ID & cards", "Other"]);
+  await expect(sheetSize.locator(".chips").getByRole("button")).toHaveText(["A4", "A3", "A5", "A6", "B5", "Letter", "Long", "Legal", "13x19"]);
+  await sheetSize.getByRole("button", { name: "ID & cards" }).click();
+  await expect(sheetSize.locator(".chips").getByRole("button")).toHaveText(["1x1", "2x2", "Passport", "ATM", "Calling card"]);
   await page.getByRole("button", { name: "ATM", exact: true }).click();
+  await expect(sheetSize.getByTestId("size-note")).toHaveText("ATM is 85.6 x 54 mm, bank card and ID card.");
   await shot(page, "4-pvc-atm");
   await page.getByRole("button", { name: "Save material" }).click();
   await expect(page).toHaveURL(/\/materials\?show=specialty$/);
@@ -206,17 +210,25 @@ test("materials by kind, with the price list's unpriced items to fill in", async
   await expect(page.getByRole("link", { name: /PVC Direct Print/ })).toContainText("ATM, 50 in a pack for ₱222.00");
   await expect(page.getByRole("link", { name: /PVC Direct Print/ })).toContainText("₱4.44 a sheet");
 
-  // ATM is not a paper size
+  // ATM is not a paper size; photo paper sizes are
   await page.goto("/materials/new?category=paper");
   await expect(page.getByRole("button", { name: "Paper & Stickers", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "A4", exact: true })).toBeVisible();
+  const paperSize = page.getByTestId("size-field");
+  await expect(paperSize.getByRole("group", { name: /kind of size/ }).getByRole("button")).toHaveText(["Paper", "Photo", "Other"]);
+  await paperSize.getByRole("button", { name: "Photo", exact: true }).click();
+  await expect(paperSize.locator(".chips").getByRole("button")).toHaveText(["2R", "3R", "4R", "5R", "6R", "8R", "S8R", "10R", "11R", "12R"]);
   await expect(page.getByRole("button", { name: "ATM", exact: true })).toHaveCount(0);
 
   // A product printed on the ATM-size PVC: the PVC and the magnetic sheet are sheets to print on, unpriced ones are nowhere
   await page.goto("/new");
   await page.getByRole("button", { name: "Enter it by hand" }).click();
   await page.getByLabel("Product name").fill("PVC ID card");
-  await expect(page.getByRole("button", { name: "ATM", exact: true })).toHaveCount(0);
+  // An ID card is ATM size: it opens on the ID sizes once its kind is picked
+  await page.getByRole("button", { name: "ID card", exact: true }).click();
+  const productSize = page.getByTestId("size-field");
+  await expect(productSize.getByRole("button", { name: "ID & cards" })).toHaveAttribute("aria-pressed", "true");
+  await productSize.getByRole("button", { name: "ATM", exact: true }).click();
   await page.getByRole("button", { name: "+ Add a printed part" }).click();
   const part = page.getByTestId("printed-part").nth(0);
   await expect(part.getByRole("button", { name: "Magnetic Sheet", exact: true })).toBeVisible();

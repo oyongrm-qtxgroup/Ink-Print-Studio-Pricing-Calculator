@@ -25,6 +25,16 @@ become a sidebar, lists use two columns, the Sales screen lays its parts side by
 side, and forms keep a comfortable reading width. On a computer it can be
 installed too (Edge or Chrome: the install icon in the address bar).
 
+**The main button floats.** On a phone or tablet each screen's main action is
+a round-cornered button at the bottom right, just above the tabs, always in the
+same place: **New product** on Products, **Ask for ideas** on Ideas, **Log an
+order** on Sales and Orders and on a product's own page, **Make it a product**
+on an idea. It is there as soon as a screen opens, slides away while you scroll
+down the list, and comes back as soon as you scroll up a little or reach the
+end. On Materials it adds a material of the kind you are looking at, a machine
+on Machines, and on All it asks which (**New material** or **New machine**).
+On a laptop or desktop the same buttons sit in the header instead.
+
 **First run.** A short setup asks for the value of an hour of your time, the
 shop overhead for a month and your working hours (and, optionally, the
 electricity rate from your bill), your first paper (pack price and sheets in the
@@ -50,14 +60,35 @@ printer** and pick their sheet size; printed parts can then use them as their
 sheet, with ink worked out from that size, just like paper. Sintra board and the
 like say **No** and are used per piece.
 
-**Sizes.** Paper is A4, A3, A5, A6, Letter, Legal, 4R or 13x19 in one tap.
-A specialty sheet offers the same sizes plus **ATM**, the bank card and ID size
-(85.6 x 54 mm) that PVC sheets come in. **Other** takes any size typed in inches,
-cm or mm, and "ATM" typed there is understood too, so an ATM-size product on A4
-sheets is offered 10 to a sheet.
+**Sizes.** Every common size is one or two taps away. Tap the kind of size,
+then the size:
+
+- **Paper:** A4, A3, A5, A6, B5, Letter (short bond, 8.5 x 11 in), Long (long
+  bond, 8.5 x 13 in), Legal (8.5 x 14 in), 13x19 (A3+).
+- **Photo:** 2R (wallet), 3R, 4R, 5R, 6R, 8R, S8R (8R plus), 10R, 11R, 12R.
+- **ID & cards:** 1x1 and 2x2 ID photos, Passport (35 x 45 mm), **ATM** (the
+  bank card and ID size, 85.6 x 54 mm, that PVC sheets come in) and Calling card
+  (3.5 x 2 in).
+- **Other:** any size typed in inches, cm or mm ("8.5x13", "10x15 cm"). Names like
+  "short bond", "A3+" or "passport size" are understood too.
+
+A line under the sizes says what the picked one is ("5R is 5 x 7 in"), or that a
+typed size cannot be read, so ink and pieces per sheet are never quietly missing.
+A product's size offers all three kinds and opens on the one that suits it:
+Photo for a photo print, ID & cards for an ID photo, ID card or calling card.
+Paper you buy offers paper and photo paper sizes; a specialty sheet and a
+printer's ink price per side offer all three. When the AI is not sure of a
+product's size from the photos, its guesses come first and every other size is
+still there to pick. The app works out how many fit on a sheet for all of
+them: six 2x2 ID photos or eight passport photos on a 4R, two 5R on an A4, ten
+ATM cards on an A4.
+
+**Kinds of product.** Calendar, sticker sheet, invitation set, greeting card,
+planner, notebook, photo print, ID photo, ID card, calling card, ref magnet,
+keychain, or Other.
 
 **Machines.** Printers, laminators, cutting machines (Cricut and the like),
-heat presses and anything else go under Materials → **+ Machine**. Each one has
+heat presses and anything else go under Materials → **New machine**. Each one has
 what you paid, the years you expect to use it, and its power in watts (from its
 label). A printer also has its inks: 4, 5, 6 or more bottles, each with its
 price and size in ml. Nobody has to guess how many pages a printer or a bottle
@@ -81,8 +112,8 @@ the whole sheet. The selling price stays per piece. An order is printed by the
 sheet: 30 tags at 4 to a sheet take 8 sheets, and the paper for the 2 spaces
 left blank on the last sheet comes off the order's profit.
 
-**Sales and orders.** Log each order with **+ Log an order** (on the **Sales**
-and **Orders** tabs, or **Log an order of this** on a product): pick products
+**Sales and orders.** Log each order with **Log an order** (on the **Sales**
+and **Orders** tabs, and on a product's own page, where it starts with that product): pick products
 from the dropdown, and type how many pieces of each and the price per piece (it
 starts at the product's price; change it for a discount or a bulk deal). The
 date starts at today and the customer's name is optional. The **Sales** tab shows
@@ -315,6 +346,7 @@ npm run e2e         # browser tests at 390 px (needs a fresh Supabase project)
 npx playwright test e2e/ideas.spec.ts   # Season Studio, database and AI faked
 npx playwright test e2e/materials.spec.ts   # material kinds and prices to add, database faked
 npx playwright test e2e/design-fee.spec.ts  # design fees on orders, Sales and Settings, database faked
+npx playwright test e2e/fab-sizes.spec.ts   # the floating main button and every size, database faked
 ```
 
 `e2e/ideas.spec.ts` fakes Supabase and the AI routes in the browser, on a

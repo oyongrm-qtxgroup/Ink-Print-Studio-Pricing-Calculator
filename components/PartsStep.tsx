@@ -6,6 +6,7 @@ import type { ColorMode } from "@/lib/calc";
 import { saveInkRate, saveMachineWatts, saveSettings } from "@/lib/data";
 import type { Draft } from "@/lib/draft";
 import { COVERAGE_HELP, COVERAGE_LABEL, piecesThatFit, type Coverage } from "@/lib/ink";
+import { groupForKind, groupOf, SIZE_GROUPS } from "@/lib/sizes";
 import { defaultPrinterFor, missingFor, newMachinePart, newPart, norm, piecesPerSheetOf, sheetYield, type Missing } from "@/lib/recipe";
 import {
   CATEGORY_LABEL,
@@ -13,6 +14,7 @@ import {
   itemsOf,
   MACHINE_KIND_LABEL,
   otherMachinesOf,
+  PRODUCT_KINDS,
   printersOf,
   sheetsOf,
   type AiField,
@@ -27,7 +29,8 @@ import { COLOR_LABEL, ElectricityRateInput, InkCostInput, MachineForm, MaterialF
 import { Icon } from "./icons";
 import { AmountInput, Chip, ErrorText, Sheet, Stepper, Swatch, Tile } from "./ui";
 
-export const PRODUCT_TYPES = ["Calendar", "Sticker sheet", "Invitation set", "Greeting card", "Planner", "Notebook", "Photo print", "Other"];
+// The kinds offered, in order; the list lives with the types so the AI is told the same names.
+export const PRODUCT_TYPES = PRODUCT_KINDS;
 const SHEET_CHIPS = [1, 2, 4, 6, 12, 24];
 const PER_SHEET_CHIPS = [2, 4, 6, 8, 9, 10, 12, 16, 24];
 const MINUTE_CHIPS = [1, 2, 5, 10, 15];
@@ -165,19 +168,21 @@ export function PartsStep({
           </div>
         </div>
         {draft.meta.source === "ai" && !p.size && draft.meta.sizeOptions?.length ? (
-          <div className="ask">
-            <span className="label">Size · pick one</span>
-            <div className="chips">
-              {draft.meta.sizeOptions.map((s) => (
-                <Chip key={s} suggest onClick={() => update((x) => ({ ...x, size: s }))}>
-                  {s}
-                </Chip>
-              ))}
-            </div>
-          </div>
+          // The AI was not sure: its guesses first, and every other size one tap away.
+          <SizeChips
+            ask
+            label="Size · pick one"
+            groups={SIZE_GROUPS.product}
+            prefer={groupForKind(p.product_type)}
+            suggested={draft.meta.sizeOptions}
+            value={p.size}
+            onChange={(s) => update((x) => ({ ...x, size: s }))}
+          />
         ) : (
           <SizeChips
             label="Size"
+            groups={SIZE_GROUPS.product}
+            prefer={groupForKind(p.product_type)}
             value={p.size}
             ai={p.ai_fields.includes("size")}
             onChange={(s) => update((x) => ({ ...x, size: s, ai_fields: without(x.ai_fields, "size") }))}
@@ -665,7 +670,8 @@ export function PartsStep({
         >
           <MaterialForm
             fixedCategory={adding.category}
-            initial={adding.category === "paper" && p.size ? { paper_size: p.size } : undefined}
+            // A new paper starts at the product's size only when that is a size paper comes in (a 2x2 ID photo is printed on 4R or A4).
+            initial={adding.category === "paper" && groupOf(p.size, SIZE_GROUPS.paper) ? { paper_size: p.size } : undefined}
             submitLabel="Save to materials"
             onSaved={async (m) => {
               await reload();

@@ -2,6 +2,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useReady } from "@/components/AppProvider";
+import { Fab } from "@/components/Fab";
 import { OrderSheet } from "@/components/OrderSheet";
 import { OrdersNotReady, plural, UnpaidNote } from "@/components/Orders";
 import { Screen, Tabs, Tile, TopBar } from "@/components/ui";
@@ -69,7 +70,7 @@ function Orders() {
   };
 
   return (
-    <div className="app has-tabs">
+    <div className="app has-tabs has-fab">
       <TopBar
         title="Orders"
         aside={plural(orders.length, "order", "orders")}
@@ -80,10 +81,6 @@ function Orders() {
         }
       />
       <div className="body">
-        <button type="button" className="btn mobile-only" onClick={() => setSheet({})}>
-          + Log an order
-        </button>
-
         {orders.length === 0 ? (
           <div className="empty">
             <Tile kind="shop" icon="receipt" />
@@ -138,6 +135,7 @@ function Orders() {
           </>
         )}
       </div>
+      <Fab label="Log an order" onClick={() => setSheet({})} />
       {sheet && <OrderSheet order={sheet.order} onClose={() => setSheet(null)} />}
       <Tabs />
     </div>

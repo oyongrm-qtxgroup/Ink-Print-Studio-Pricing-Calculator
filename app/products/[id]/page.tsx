@@ -3,6 +3,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useReady } from "@/components/AppProvider";
 import { Breakdown } from "@/components/Breakdown";
+import { Fab } from "@/components/Fab";
 import { OrderSheet } from "@/components/OrderSheet";
 import { ErrorText, Screen, TopBar, Tabs } from "@/components/ui";
 import type { Delivery } from "@/lib/calc";
@@ -63,8 +64,17 @@ function ProductView() {
   }
 
   return (
-    <div className="app narrow">
-      <TopBar title={product.name} aside="per piece" back="/" />
+    <div className="app narrow has-fab">
+      <TopBar
+        title={product.name}
+        aside="per piece"
+        back="/"
+        action={
+          <button type="button" className="btn small" onClick={() => setLogging(true)}>
+            + Log an order of this
+          </button>
+        }
+      />
       <div className="body">
         {product.photos.length > 0 && (
           <div className="photos-strip" aria-label="Photos">
@@ -84,9 +94,6 @@ function ProductView() {
             <span>A material, printer or ink price this product used was changed or removed. Open the recipe to pick a new one.</span>
           </div>
         )}
-        <button type="button" className="btn" onClick={() => setLogging(true)}>
-          Log an order of this
-        </button>
         <label className="row" style={{ minHeight: 48 }}>
           <input
             type="checkbox"
@@ -139,6 +146,7 @@ function ProductView() {
           Delete product
         </button>
       </div>
+      <Fab label="Log an order" onClick={() => setLogging(true)} noTabs />
       {logging && <OrderSheet startWith={saved} onClose={() => setLogging(false)} />}
       <Tabs desktopOnly />
     </div>

@@ -61,6 +61,16 @@ describe("sanitizeModelDraft", () => {
     expect(dropped).toEqual(["Gold foil ₱5.00", "Chipboard"]);
   });
 
+  it("names sizes and kinds the way her chips do", () => {
+    const { draft } = sanitizeModelDraft({ ...reply, product_type: "photo print", size_options: ["5x7 in", "short bond", "5R"] }, names);
+    expect(draft.product_type).toBe("Photo print");
+    // 5x7 is 5R, so the two are one guess
+    expect(draft.size_options).toEqual(["5R", "Letter"]);
+    const own = sanitizeModelDraft({ ...reply, product_type: "Souvenir fan", size_options: ["4x4 in"] }, names).draft;
+    expect(own.product_type).toBe("Souvenir fan");
+    expect(own.size_options).toEqual(["4x4 in"]);
+  });
+
   it("accepts a library name with a copied trailing label, and nothing looser", () => {
     const { draft, dropped } = sanitizeModelDraft(
       {

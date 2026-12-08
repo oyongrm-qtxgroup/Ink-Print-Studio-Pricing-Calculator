@@ -6,6 +6,7 @@ import { minutesLabel, type AskBrief, type DrawingKind, type Idea, type IdeaStep
 import { applyChanges, daysBetween, shortDate, type Occurrence, type SeasonChange } from "../seasons";
 import type { SvgFrame } from "./svg";
 import type { ShopNames, VariantDirection } from "./ideas-schema";
+import { SIZES } from "../sizes";
 import { CATEGORY_LABEL, ITEM_CATEGORIES } from "../types";
 
 export const SHOP_NAME = "Ink & Print Studio";
@@ -24,7 +25,7 @@ Rules
 - Numbers that do not apply to a part are 0, names that do not apply are "", as the field notes say.
 - Machine parts: minutes on that machine for one finished piece.
 - hands_on_minutes: her own time for one finished piece after printing: cutting, folding, assembling, packing. Be realistic for one person and do not lowball it.
-- size: the finished size (A5, 4R, "2 in round", "3.5 x 2 in").
+- size: the finished size. Use these names when one fits: ${SIZES.map((s) => s.name).join(", ")}. Otherwise write it plainly, like "2 in round" or "3.5 x 2 in".
 - colors: 3 to 5 colors of the design as #RRGGBB.
 - look: one or two sentences an illustrator could draw from: layout, motif, colors, lettering.
 - order_size: pieces in a typical order (1 for a single gift, 50 to 150 for souvenirs).

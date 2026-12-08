@@ -8,6 +8,8 @@
 // ink a page takes depends on how much of it is covered, so each printed part
 // says whether it is mostly text, about half pictures, or a full photo.
 
+import { findSize } from "./sizes";
+
 export type Coverage = "light" | "half" | "full";
 
 /** Share of a full-coverage page. */
@@ -35,33 +37,17 @@ export const DEFAULT_ML_FULL_A4 = 0.8;
 const MM_PER_IN = 25.4;
 const A4_MM2 = 210 * 297;
 
-/** Sheet sizes in mm, keyed by lower-case name. */
-const KNOWN_MM: Record<string, [number, number]> = {
-  a3: [297, 420],
-  a4: [210, 297],
-  a5: [148, 210],
-  a6: [105, 148],
-  letter: [8.5 * MM_PER_IN, 11 * MM_PER_IN],
-  legal: [8.5 * MM_PER_IN, 14 * MM_PER_IN],
-  long: [8.5 * MM_PER_IN, 13 * MM_PER_IN],
-  "4r": [4 * MM_PER_IN, 6 * MM_PER_IN],
-  // Bank card and ID size (ISO/IEC 7810 ID-1), what print shops call "ATM size":
-  // a size PVC sheets come in.
-  atm: [53.98, 85.6],
-  "atm size": [53.98, 85.6],
-  "13x19": [13 * MM_PER_IN, 19 * MM_PER_IN],
-};
-
 /**
  * Width and height in mm, or null when the size cannot be read. Besides the
- * named sizes it reads "8.5x13" (inches when both sides are 20 or less),
- * "210x297mm", "10x15 cm" and "4x6 in".
+ * named sizes in lib/sizes.ts (A4, 5R, Long, ATM, Passport and the rest, and
+ * their other names) it reads "8.5x13" (inches when both sides are 20 or
+ * less), "210x297mm", "10x15 cm" and "4x6 in".
  */
 export function sizeInMm(size: string | null | undefined): [number, number] | null {
   const s = (size ?? "").trim().toLowerCase();
   if (!s) return null;
-  const known = KNOWN_MM[s];
-  if (known) return known;
+  const known = findSize(s);
+  if (known) return known.mm;
   const m = s.match(/^(\d+(?:\.\d+)?)\s*(?:x|×|by|\*)\s*(\d+(?:\.\d+)?)\s*(mm|cm|in|inch|inches|")?$/);
   if (!m) return null;
   const a = Number(m[1]);

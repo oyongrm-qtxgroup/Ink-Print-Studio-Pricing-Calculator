@@ -3,8 +3,10 @@
 // material) or is left out (a machine she does not have). Numbers are kept
 // within sensible ranges, and any peso amount in the text is taken out.
 import { cleanColors, type IdeaKit, type IdeaPart, type NewMaterial } from "../ideas";
+import { sizeInMm } from "../ink";
 import { norm } from "../recipe";
 import { productSales } from "../sales";
+import { canonicalSize } from "../sizes";
 import { ITEM_CATEGORIES, itemsOf, otherMachinesOf, printersOf, sheetsOf, type Category, type Library, type Order, type Product } from "../types";
 import type { GenerateOut, IdeaDraft, IdeaOut, KitOut, MissingOccasion, OccasionSuggestion, ShopNames, VariantDraft, VariantsOut } from "./ideas-schema";
 
@@ -73,7 +75,7 @@ function newMaterial(raw: IdeaOut["parts"][number]["new_material"], fallbackName
   return {
     name,
     category,
-    paper_size: printed ? clean(raw?.paper_size, 20) || "A4" : null,
+    paper_size: printed ? canonicalSize(clean(raw?.paper_size, 20), sizeInMm) || "A4" : null,
     pack_hint: text(raw?.pack_hint, 60),
     where: text(raw?.where, 80),
   };
@@ -147,7 +149,7 @@ function cleanIdea(i: IdeaOut, names: ShopNames): IdeaDraft | null {
     order_size: int(i.order_size, 1, 10000, 1),
     recipe: {
       product_type: text(i.product_type, 40),
-      size: clean(i.size, 30),
+      size: canonicalSize(clean(i.size, 30), sizeInMm),
       hands_on_minutes: num(i.hands_on_minutes, 0.05, 600, 5),
       parts,
     },

@@ -3,7 +3,8 @@
 // server environment variable and never reaches the browser.
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
-import { CATEGORY_LABEL, ITEM_CATEGORIES } from "../types";
+import { SIZES } from "../sizes";
+import { CATEGORY_LABEL, ITEM_CATEGORIES, PRODUCT_KINDS } from "../types";
 import { ModelDraft, type DraftUsage, type LibraryNames } from "./schema";
 
 export const DEFAULT_MODEL = "claude-sonnet-5-5";
@@ -25,7 +26,8 @@ Rules:
 - Paper weight and finish cannot be seen. If several library papers could fit a part, list them and use "medium" or "low". Use "high" only when one library item clearly fits.
 - A component part is anything bought ready-made and used per piece: binding (wire-o, staples, rings, spiral), hanger, backing board, ribbon, sleeve, bag, plain envelope. Give quantity per finished piece.
 - Give each part its own row when it uses a different material. Do not list ink, labor or the printer as parts.
-- size_options: the finished paper size names (A4, A3, A5, Letter, 4R and so on), best first, at most 2. Use size_confidence "high" only when the size is clear.
+- product_type: one of ${PRODUCT_KINDS.filter((k) => k !== "Other").join(", ")}; if none fits, a short name of your own.
+- size_options: the finished size, best first, at most 2. Use these names when one fits: ${SIZES.map((s) => s.name).join(", ")} (Letter is short bond 8.5 x 11 in, Long is long bond 8.5 x 13 in, 2R to 12R are photo sizes, 1x1, 2x2 and Passport are ID photos, ATM is the bank and ID card size). Otherwise write it as width x height with its unit, like "4x4 in" or "10x15 cm". Use size_confidence "high" only when the size is clear.
 - template_match: if this is clearly the same product as one of her saved templates, give that template's exact name; otherwise null.
 - product_name: short and plain, like "Wall calendar A3". Labels: short, like "Cover", "Inside pages", "Wire-o binding".`;
 
