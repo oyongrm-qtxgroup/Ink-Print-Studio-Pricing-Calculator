@@ -807,7 +807,8 @@ test("orders: paid, partly paid or not paid yet", async () => {
   await page.getByRole("group", { name: "Period" }).getByRole("button", { name: "All time" }).click();
   await expect(page.getByTestId("kpi-sales")).toHaveText("₱10,670.00");
 
-  // the new-order sheet starts on not paid yet
+  // the new-order sheet starts on not paid yet (the floating button hid on the way down: scroll back up, as she would)
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.getByRole("button", { name: "Log an order", exact: true }).click();
   let sheet = page.getByRole("dialog", { name: "Log an order" });
   await expect(sheet.getByRole("group", { name: "Payment" }).getByRole("button", { name: "Not paid yet" })).toHaveAttribute("aria-pressed", "true");
