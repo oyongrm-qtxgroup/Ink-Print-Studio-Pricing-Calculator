@@ -5,7 +5,8 @@ import type { Draft } from "../draft";
 import { fromTemplate, newKey, norm, onlyPrinter } from "../recipe";
 import { sizeInMm } from "../ink";
 import { canonicalSize } from "../sizes";
-import { itemsOf, PRODUCT_KINDS, sheetsOf, type AiField, type Library, type Part, type Product } from "../types";
+import { itemsOf, PRODUCT_KINDS, sheetsOf, unitOf, type AiField, type Library, type Part, type Product } from "../types";
+import { isCounted, isUnit, sameMeasure, useUnitFor, type Unit } from "../units";
 import type { LibraryNames, ModelDraft } from "./schema";
 
 const clean = (s: unknown, max: number) => (typeof s === "string" ? s.trim().replace(/\s+/g, " ").slice(0, max) : "");
@@ -18,7 +19,7 @@ function kindName(t: string): string {
 export function libraryNames(lib: Library, templates: Product[]): LibraryNames {
   return {
     papers: sheetsOf(lib).map((m) => ({ name: m.name, size: m.paper_size })),
-    items: itemsOf(lib).map((m) => ({ name: m.name, kind: m.category })),
+    items: itemsOf(lib).map((m) => ({ name: m.name, kind: m.category, unit: unitOf(m) })),
     templates: templates.map((t) => ({ name: t.name, type: t.product_type, size: t.size })),
   };
 }
@@ -51,7 +52,10 @@ export function sanitizeModelDraft(raw: ModelDraft, names: LibraryNames): { draf
     const sides = kind === "printed" && (p.sides === 1 || p.sides === 2) ? p.sides : null;
     const color = kind === "printed" && (p.color_mode === "color" || p.color_mode === "bw") ? p.color_mode : null;
     const coverage = kind === "printed" && (p.coverage === "light" || p.coverage === "half" || p.coverage === "full") ? p.coverage : null;
-    const qty = kind === "component" && typeof p.quantity === "number" && p.quantity > 0 && p.quantity <= 1000 ? p.quantity : null;
+    // A reply with no unit (or printed parts) counts in pieces, as before units.
+    const unit: Unit = kind === "component" && isUnit(p.unit) ? p.unit : "piece";
+    const most = isCounted(unit) ? 1000 : 10000;
+    const qty = kind === "component" && typeof p.quantity === "number" && p.quantity > 0 && p.quantity <= most ? p.quantity : null;
     return {
       label: clean(p.label, 80) || (kind === "printed" ? "Printed part" : "Item"),
       kind,
@@ -60,6 +64,7 @@ export function sanitizeModelDraft(raw: ModelDraft, names: LibraryNames): { draf
       color_mode: color,
       coverage,
       quantity: qty,
+      unit,
       candidate_items: candidates.slice(0, 3),
       confidence: p.confidence,
     } satisfies ModelDraft["parts"][number];
@@ -139,7 +144,15 @@ export function buildDraft(
         candidates,
       };
     }
-    if (mp.quantity != null) fields.push("quantity");
+    // In the unit the model gave; when that does not fit the item picked
+    // (it counted what she buys by length), asked in the item's own kind of unit.
+    let unit: Unit = isUnit(mp.unit) ? mp.unit : "piece";
+    let quantity = mp.quantity;
+    if (pick && !sameMeasure(unit, unitOf(pick))) {
+      unit = useUnitFor(unitOf(pick));
+      quantity = null;
+    }
+    if (quantity != null) fields.push("quantity");
     return {
       key: newKey(),
       kind: "component",
@@ -149,7 +162,9 @@ export function buildDraft(
       spoilage: 0,
       sides: null,
       color_mode: null,
-      quantity: mp.quantity ?? 1,
+      // One of a thing counted; a length is never made up.
+      quantity: quantity ?? (isCounted(unit) ? 1 : null),
+      unit,
       coverage: null,
       machine_id: null,
       printer_id: null,

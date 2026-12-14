@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { deliveryCost, marginLevel, money, orderProfit, orderSheets, peso, percent, sumMoney } from "@/lib/calc";
-import { costProduct } from "@/lib/recipe";
+import { costProduct, orderUse } from "@/lib/recipe";
+import { formatQty, isCounted, packsLabel } from "@/lib/units";
 import { CATEGORY_LABEL, type Category, type Library, type Product } from "@/lib/types";
 import type { Delivery } from "@/lib/calc";
 import { Chip, MarginPill, Stepper, Swatch } from "./ui";
@@ -55,6 +56,8 @@ export function Breakdown({
   const sheets = pieces ? orderSheets(pieces, cost.parts) : [];
   const blankPaper = sumMoney(sheets.map((s) => s.blankPaper));
   const order = pieces ? orderProfit(pieces, result.profit, product.delivery, fuel, blankPaper) : null;
+  // What the order takes of what is bought by the roll or bottle: 50 tags at 25 cm each are 12.5 m, 7 rolls of 2 m.
+  const uses = pieces ? orderUse(pieces, product, library).filter((u) => !isCounted(u.unit)) : [];
   const target = library.settings?.target_margin ?? 0.3;
   const priceChanged = Math.abs(whatIf - savedPrice) > 0.004;
 
@@ -186,6 +189,15 @@ export function Breakdown({
                 {sh.room > 0 ? ` · ${sh.room} ${sh.room === 1 ? "space" : "spaces"} left blank` : ""}
               </span>
               <span style={{ fontSize: 14, fontWeight: 400 }}>{sh.blankPaper > 0 ? `−${money(sh.blankPaper)}` : ""}</span>
+            </div>
+          ))}
+        {order !== null &&
+          uses.map((u) => (
+            <div key={u.materialId} className="r muted" data-testid="order-use" style={{ fontSize: 14, marginTop: -4 }}>
+              <span>
+                {u.name}: {formatQty(u.amount, u.unit)} · {packsLabel(u.packs, u.packSize, u.unit)}
+              </span>
+              <span />
             </div>
           ))}
         {(order === null || !pieces) && (

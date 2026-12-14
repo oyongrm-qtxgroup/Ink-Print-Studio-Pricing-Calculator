@@ -60,6 +60,26 @@ printer** and pick their sheet size; printed parts can then use them as their
 sheet, with ink worked out from that size, just like paper. Sintra board and the
 like say **No** and are used per piece.
 
+**Rolls, bottles and bags by weight.** Not everything is counted in pieces.
+Burlap comes as a 2 m roll, Photo Top as a 164 ft roll, jute rope as a 200 m
+spool, glue by the bottle, glitter by the gram. Any material that is not a
+printable sheet asks **Bought by**: **Pieces** (the usual: eyelets, bags,
+boxes), **Length** (meters, feet, yards, cm or inches), **Volume** (ml or
+liters) or **Weight** (grams or kilos). Then **Price of one roll** and **Length
+of one roll** (or the bottle, or the pack), and the app shows the price per
+meter and per cm. A product then says how much goes into one piece, in the unit
+she picks: 25 cm of burlap, 11 in of Photo Top, 5 ml of glue. The cost shows as
+she types ("₱7.25 for one piece · 0.25 m of a 2 m roll"), the breakdown reads
+"25 cm × 0.29", and an order says how much it takes and how many rolls to have
+("Jute burlap 5 cm: 12.5 m · 7 rolls of 2 m"). Paper and other sheets that go
+through the printer are always counted in sheets.
+
+If she changes a material that products already use to another measure (it was
+bought by the piece, now by the roll), the form says how many products use it,
+and each of them asks again how much goes into one piece. Nothing is converted:
+two ribbons were never two meters. Orders already logged keep the cost they had
+on the day, as always, so Sales does not change.
+
 **Sizes.** Every common size is one or two taps away. Tap the kind of size,
 then the size:
 
@@ -219,6 +239,9 @@ rough cost before you tap it, and anything already made opens again for free.
 materials = for each printed part: (sheets + spoiled sheets) × paper price per sheet ÷ pieces per sheet
                                    + printed sides × ink cost per side ÷ pieces per sheet
           + for each other part:   quantity × price per piece
+            (bought by length, volume or weight: amount in its unit × price of one of
+             that unit = pack price × unit size ÷ (pack size × pack unit size);
+             25 cm of a ₱58, 2 m roll = 25 × 58 × 0.01 ÷ (2 × 1) = ₱7.25)
 time      = minutes per piece × hour value ÷ 60
             (minutes per piece = minutes for one sheet ÷ pieces per sheet, when
              every printed part makes the same number of pieces from a sheet)
@@ -237,6 +260,9 @@ logged order = Σ pieces × price per piece + design fee
 design fee   = the fee in Settings when the order has fewer pieces (all its products added up)
                than Settings says, else none; she can switch it on or off and change it on
                any order. All of it is profit
+order use   = for each material bought by length, volume or weight:
+              pieces × amount in one piece, in its pack unit, and whole packs (rounded up)
+              (50 tags × 25 cm = 12.5 m: 7 rolls of 2 m)
 blank paper = for each printed part with several pieces per sheet:
               spaces left on the last sheet ÷ pieces per sheet × paper for one sheet
               (30 tags at 4 to a sheet: 8 sheets, 2 spaces, half a sheet of paper)
@@ -347,6 +373,7 @@ npx playwright test e2e/ideas.spec.ts   # Season Studio, database and AI faked
 npx playwright test e2e/materials.spec.ts   # material kinds and prices to add, database faked
 npx playwright test e2e/design-fee.spec.ts  # design fees on orders, Sales and Settings, database faked
 npx playwright test e2e/fab-sizes.spec.ts   # the floating main button and every size, database faked
+npx playwright test e2e/units.spec.ts       # rolls, bottles and weights, before and after the database update, database faked
 ```
 
 `e2e/ideas.spec.ts` fakes Supabase and the AI routes in the browser, on a
@@ -394,6 +421,20 @@ still cached on a phone, which sends no design fee, keeps the fee an order
 already has. Until the update is applied, the app shows nothing about design
 fees and sends none, so the two can go live in either order. The rule is in
 `lib/design.ts`; the fee's place in sales is in `lib/sales.ts`.
+
+Units come from `20261214090000_material_units.sql`: `materials.unit` (what a
+pack is counted in, `piece` for everything so far, and always `piece` for a
+sheet that goes through the printer) and `product_parts.unit` (what a
+component's amount is in; every component part saved so far gets `piece`). Its
+`save_product` stores the unit sent, or, from an app still cached on a phone
+that sends none, the material's own unit, which is how that app priced it.
+Until the update is applied the app offers no units and sends none, so the two
+can go live in either order. Apply it with
+`node scripts/sb-query.mjs supabase/migrations/20261214090000_material_units.sql --record 20261214090000 material_units`
+or paste it into the SQL editor; running it twice changes nothing.
+`supabase/tests/material_units.sql` checks it on a local database (it rolls
+everything back): `psql "<local db url>" -v ON_ERROR_STOP=1 -f supabase/tests/material_units.sql`.
+The units themselves are in `lib/units.ts`.
 
 Material kinds and materials waiting for a price come from
 `20261204010000_material_kinds.sql`: it widens the kinds and lets pack price and

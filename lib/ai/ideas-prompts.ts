@@ -7,7 +7,8 @@ import { applyChanges, daysBetween, shortDate, type Occurrence, type SeasonChang
 import type { SvgFrame } from "./svg";
 import type { ShopNames, VariantDirection } from "./ideas-schema";
 import { SIZES } from "../sizes";
-import { CATEGORY_LABEL, ITEM_CATEGORIES } from "../types";
+import { formatQty, isCounted, isUnit } from "../units";
+import { itemsText } from "./items-text";
 
 export const SHOP_NAME = "Ink & Print Studio";
 
@@ -21,7 +22,7 @@ Rules
 - material: copy an exact name from her library list. When nothing there fits, set material to "" and fill new_material with a plain name she can shop for. Use new materials only when the idea is clearly better for it, and at most two per idea.
 - printer and machine: exact names from her lists. List a machine part only for a machine she has.
 - Printed parts: pieces_per_sheet is how many finished pieces come out of one printed sheet (12 round stickers on one A4 gives 12). When it is 1, sheets is the sheets in one finished piece. print_minutes is how long her printer takes for one sheet: about 1 to 3 minutes for full color on an inkjet, under a minute for black text.
-- Components: quantity for one finished piece (0.3 for 30 cm of a 1 m length is fine).
+- Components: quantity is how much goes into one finished piece, counted in unit. Things counted (bags, eyelets, cards): unit "piece" and how many. Items listed as sold by length, volume or weight: a unit of that kind, e.g. 30 cm of ribbon is quantity 30, unit "cm"; 5 ml of glue is quantity 5, unit "ml". A new material used by length, volume or weight gets that kind of unit too. Printed and machine parts: unit "piece".
 - Numbers that do not apply to a part are 0, names that do not apply are "", as the field notes say.
 - Machine parts: minutes on that machine for one finished piece.
 - hands_on_minutes: her own time for one finished piece after printing: cutting, folding, assembling, packing. Be realistic for one person and do not lowball it.
@@ -41,8 +42,7 @@ export function shopText(n: ShopNames): string {
   const bySize = new Map<string, string[]>();
   for (const p of n.papers) bySize.set(p.size ?? "Other size", [...(bySize.get(p.size ?? "Other size") ?? []), p.name]);
   const papers = [...bySize.entries()].map(([size, names]) => `${size} papers:\n${list(names)}`).join("\n\n") || "- (none yet)";
-  const items = ITEM_CATEGORIES.map((k) => `${CATEGORY_LABEL[k]}:\n${list(n.items.filter((i) => i.kind === k).map((i) => i.name))}`)
-    .join("\n\n");
+  const items = itemsText(n.items);
   return `HER SHOP
 Names below are copied exactly into material, printer and machine. Each line is one name.
 
@@ -151,7 +151,10 @@ export function recipeText(idea: Pick<Idea, "title" | "look" | "colors" | "recip
   const parts = idea.recipe.parts.map((p) => {
     const what = p.material ?? p.new_material?.name ?? p.label;
     if (p.kind === "machine") return `${p.label}: ${p.machine}, ${minutesLabel(Number(p.minutes ?? 0))} a piece`;
-    if (p.kind === "component") return `${p.label}: ${p.quantity ?? 1} × ${what}`;
+    if (p.kind === "component") {
+      if (isUnit(p.unit) && !isCounted(p.unit)) return `${p.label}: ${p.quantity != null ? formatQty(p.quantity, p.unit) : `some ${p.unit}`} of ${what}`;
+      return `${p.label}: ${p.quantity ?? 1} × ${what}`;
+    }
     const per = p.pieces_per_sheet > 1 ? `${p.pieces_per_sheet} pieces to a sheet` : `${p.sheets ?? 1} ${p.sheets === 1 ? "sheet" : "sheets"} a piece`;
     return `${p.label}: printed on ${what}, ${per}, ${p.sides === 2 ? "both sides" : "one side"}, ${p.color_mode === "bw" ? "black" : "color"}`;
   });

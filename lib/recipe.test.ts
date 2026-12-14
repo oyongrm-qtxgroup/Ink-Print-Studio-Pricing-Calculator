@@ -9,7 +9,11 @@ import {
   missingFor,
   newMachinePart,
   newPart,
+  newComponentPart,
   normalizeProduct,
+  orderUse,
+  partUnitOf,
+  pickComponentMaterial,
   piecesPerSheetOf,
   sheetYield,
 } from "./recipe";
@@ -649,5 +653,197 @@ describe("pieces printed several to a sheet", () => {
 
   it("a template keeps its pieces per sheet", () => {
     expect(fromTemplate({ ...giftTags, is_template: true }, "copy").parts[0].pieces_per_sheet).toBe(4);
+  });
+});
+
+// Her own screenshots: things bought by the roll and used by the cm or inch.
+describe("materials bought by length, volume or weight", () => {
+  const measured: Library = {
+    ...lib,
+    materials: [
+      ...lib.materials,
+      // 2m/roll 5cm Natural Jute Burlap with lace, ₱58
+      { id: "burlap", name: "Jute burlap with lace 5 cm", category: "extra", pack_price: 58, pack_size: 2, paper_size: null, unit: "m" },
+      // 8.5in x 164ft ROLL Nexjet Photo Top, ₱519
+      { id: "phototop", name: "Nexjet Photo Top 8.5 in", category: "lamination", pack_price: 519, pack_size: 164, paper_size: null, unit: "ft" },
+      // 8.2in x 3ft Cut Holographic Photo Top, ₱75
+      { id: "holo", name: "Holographic Photo Top 8.2 in", category: "lamination", pack_price: 75, pack_size: 3, paper_size: null, unit: "ft" },
+      // 200M DIY Natural Jute Rope 2mm, ₱199
+      { id: "rope", name: "Natural jute rope 2 mm", category: "extra", pack_price: 199, pack_size: 200, paper_size: null, unit: "m" },
+      { id: "glue", name: "Tacky glue", category: "binding", pack_price: 120, pack_size: 250, paper_size: null, unit: "ml" },
+      { id: "glitter", name: "Fine glitter", category: "extra", pack_price: 180, pack_size: 0.5, paper_size: null, unit: "kg" },
+      // Still counted in pieces, as every material was before units.
+      { id: "eyelet", name: "Eyelet", category: "binding", pack_price: 100, pack_size: 100, paper_size: null, unit: "piece" },
+    ],
+  };
+  const use = (material_id: string, quantity: number | null, unit?: Part["unit"]) =>
+    part({ kind: "component", label: material_id, material_id, quantity, ...(unit === undefined ? {} : { unit }) });
+  const tag = (...extras: Part[]): Product => ({
+    ...calendar,
+    id: "tag",
+    name: "Rustic gift tag",
+    parts: [calendar.parts[0], ...extras],
+  });
+  const lineOf = (p: Product, label: string) => costProduct(p, measured).cost!.parts.find((x) => x.label === label)!.lines[0];
+
+  it("25 cm of a ₱58, 2 m roll of jute burlap is ₱7.25", () => {
+    const line = lineOf(tag(use("burlap", 25, "cm")), "burlap");
+    expect(line.amount).toBe(7.25);
+    expect(line.detail).toBe("25 cm × 0.29");
+  });
+
+  it("11 in of a ₱519, 164 ft roll of Photo Top, bought in feet and used in inches, is ₱2.90", () => {
+    const line = lineOf(tag(use("phototop", 11, "in")), "phototop");
+    // 519 ÷ 164 ft = ₱3.1646 a foot = ₱0.2637 an inch; × 11 = 2.9009
+    expect(line.amount).toBe(2.9);
+    expect(line.detail).toBe("11 in × 0.2637");
+  });
+
+  it("the same Photo Top by the cm: 28 cm is ₱2.91", () => {
+    // 28 cm = 0.9186 ft × 3.1646 = 2.9070
+    expect(lineOf(tag(use("phototop", 28, "cm")), "phototop").amount).toBe(2.91);
+  });
+
+  it("a holographic Photo Top cut of 3 ft for ₱75: 6 in is ₱12.50", () => {
+    expect(lineOf(tag(use("holo", 6, "in")), "holo").amount).toBe(12.5);
+  });
+
+  it("30 cm of a ₱199, 200 m spool of jute rope is ₱0.30", () => {
+    // 0.3 m × ₱0.995 = 0.2985
+    expect(lineOf(tag(use("rope", 30, "cm")), "rope").amount).toBe(0.3);
+    // A metric spool measured in inches: 12 in = 0.3048 m = 0.3033
+    expect(lineOf(tag(use("rope", 12, "in")), "rope").amount).toBe(0.3);
+  });
+
+  it("volume and weight: 5 ml of a ₱120, 250 ml bottle; 2 g of a ₱180 half kilo", () => {
+    expect(lineOf(tag(use("glue", 5, "ml")), "glue").amount).toBe(2.4);
+    expect(lineOf(tag(use("glitter", 2, "g")), "glitter").amount).toBe(0.72);
+  });
+
+  it("adds measured parts into materials and the total like any other part", () => {
+    const base = costProduct(tag(), measured).cost!;
+    const withThem = costProduct(tag(use("burlap", 25, "cm"), use("rope", 30, "cm")), measured).cost!;
+    expect(withThem.materials).toBe(Math.round((base.materials + 7.25 + 0.3) * 100) / 100);
+    expect(withThem.totalCost).toBe(Math.round((base.totalCost + 7.55) * 100) / 100);
+  });
+
+  it("pieces price exactly as before, with or without a unit on the part", () => {
+    const before = costProduct(calendar, lib);
+    const explicit = costProduct({ ...calendar, parts: calendar.parts.map((p) => (p.kind === "component" ? { ...p, unit: "piece" as const } : p)) }, lib);
+    expect(explicit.cost).toEqual(before.cost);
+    expect(explicit.cost!.parts[2].lines[0].detail).toBe("1 × 12.00");
+    expect(lineOf(tag(use("eyelet", 2)), "eyelet")).toMatchObject({ amount: 2, detail: "2 × 1.00" });
+  });
+
+  it("a part with no unit counts in its material's own unit", () => {
+    // How the app priced it before units: quantity × the pack's price per unit.
+    expect(lineOf(tag(use("burlap", 0.25)), "burlap").amount).toBe(7.25);
+    expect(partUnitOf({}, { unit: "m" })).toBe("m");
+    expect(partUnitOf({ unit: null }, {})).toBe("piece");
+  });
+
+  it("asks again when a material is now bought by another measure, instead of reading 1 piece as 1 meter", () => {
+    // Saved when jute rope was counted in pieces; she has since priced it by the meter.
+    const p = tag(use("rope", 1, "piece"));
+    const { cost, missing } = costProduct(p, measured);
+    expect(cost).toBeNull();
+    expect(missing).toContainEqual({ type: "part_unit", part: 1 });
+    expect(partUnitOf({ unit: "piece" }, { unit: "m" })).toBeNull();
+    expect(partUnitOf({ unit: "g" }, { unit: "m" })).toBeNull();
+    // Within the same measure it is just converted.
+    expect(partUnitOf({ unit: "in" }, { unit: "m" })).toBe("in");
+  });
+
+  it("asks for the amount of a measured part, never guesses it", () => {
+    const { cost, missing } = costProduct(tag(use("burlap", null, "cm")), measured);
+    expect(cost).toBeNull();
+    expect(missing).toContainEqual({ type: "part_quantity", part: 1 });
+    expect(missing.some((m) => m.type === "part_unit")).toBe(false);
+  });
+
+  it("a deleted material is asked as a material, not as a unit", () => {
+    const { missing } = costProduct(tag(use("gone", 25, "cm")), measured);
+    expect(missing).toContainEqual({ type: "part_material", part: 1 });
+    expect(missing.some((m) => m.type === "part_unit")).toBe(false);
+  });
+
+  it("a template keeps each part's unit", () => {
+    const tpl = { ...tag(use("burlap", 25, "cm")), is_template: true };
+    expect(fromTemplate(tpl, "copy").parts[1]).toMatchObject({ unit: "cm", quantity: 25, material_id: "burlap" });
+  });
+});
+
+describe("adding and picking a material for a part", () => {
+  const roll = { id: "burlap", name: "Jute burlap", unit: "m" as const };
+  const pack = { id: "eyelet", name: "Eyelet", unit: "piece" as const };
+
+  it("a material in pieces starts at 1 piece; a roll starts with its length still to type, in cm", () => {
+    expect(newComponentPart(pack)).toMatchObject({ kind: "component", material_id: "eyelet", label: "Eyelet", unit: "piece", quantity: 1 });
+    expect(newComponentPart(roll)).toMatchObject({ kind: "component", material_id: "burlap", unit: "cm", quantity: null });
+    expect(newComponentPart({ id: "pt", name: "Photo Top", unit: "ft" }).unit).toBe("in");
+    // Before the units update a material has no unit: pieces.
+    expect(newComponentPart({ id: "x", name: "x" })).toMatchObject({ unit: "piece", quantity: 1 });
+  });
+
+  it("keeps the amount when the unit fits the material", () => {
+    const p = part({ kind: "component", label: "Ribbon", quantity: 30, unit: "cm", ai_fields: ["quantity", "material_id"] });
+    const picked = pickComponentMaterial(p, roll);
+    expect(picked).toMatchObject({ material_id: "burlap", label: "Jute burlap", quantity: 30, unit: "cm" });
+    expect(picked.ai_fields).toEqual(["quantity"]);
+  });
+
+  it("keeps a count when both are pieces, and gives an old part its unit", () => {
+    expect(pickComponentMaterial(part({ kind: "component", quantity: 2 }), pack)).toMatchObject({ quantity: 2, unit: "piece" });
+    expect(pickComponentMaterial(part({ kind: "component", quantity: null }), pack)).toMatchObject({ quantity: 1, unit: "piece" });
+  });
+
+  it("asks the amount again when the unit does not fit", () => {
+    const counted = part({ kind: "component", quantity: 2, unit: "piece", ai_fields: ["quantity"] });
+    const picked = pickComponentMaterial(counted, roll);
+    expect(picked).toMatchObject({ material_id: "burlap", unit: "cm", quantity: null });
+    expect(picked.ai_fields).toEqual([]);
+    // 30 cm of something, then eyelets are picked: one eyelet, not 30.
+    expect(pickComponentMaterial(part({ kind: "component", quantity: 30, unit: "cm" }), pack)).toMatchObject({ unit: "piece", quantity: 1 });
+    // No unit and a roll: the old count cannot be a length.
+    expect(pickComponentMaterial(part({ kind: "component", quantity: 1 }), roll)).toMatchObject({ unit: "cm", quantity: null });
+  });
+});
+
+describe("what an order uses of each material", () => {
+  const materials: Library["materials"] = [
+    { id: "burlap", name: "Jute burlap", category: "extra", pack_price: 58, pack_size: 2, paper_size: null, unit: "m" },
+    { id: "rope", name: "Jute rope", category: "extra", pack_price: 199, pack_size: 200, paper_size: null, unit: "m" },
+    { id: "phototop", name: "Photo Top", category: "lamination", pack_price: 519, pack_size: 164, paper_size: null, unit: "ft" },
+    { id: "eyelet", name: "Eyelet", category: "binding", pack_price: 100, pack_size: 100, paper_size: null, unit: "piece" },
+  ];
+  const c = (material_id: string, quantity: number | null, unit?: Part["unit"]) => part({ kind: "component", material_id, quantity, unit });
+
+  it("adds up an order of 50 in the unit each is bought in, with the whole packs it takes", () => {
+    const product = { parts: [calendar.parts[0], c("burlap", 25, "cm"), c("rope", 30, "cm"), c("eyelet", 2, "piece")] };
+    expect(orderUse(50, product, { materials })).toEqual([
+      { materialId: "burlap", name: "Jute burlap", category: "extra", amount: 12.5, unit: "m", packSize: 2, packs: 7 },
+      { materialId: "rope", name: "Jute rope", category: "extra", amount: 15, unit: "m", packSize: 200, packs: 1 },
+      { materialId: "eyelet", name: "Eyelet", category: "binding", amount: 100, unit: "piece", packSize: 100, packs: 1 },
+    ]);
+  });
+
+  it("adds two parts of the same material together", () => {
+    const product = { parts: [c("burlap", 25, "cm"), c("burlap", 15, "cm")] };
+    const [row] = orderUse(10, product, { materials });
+    expect(row.amount).toBeCloseTo(4, 9);
+    expect(row.packs).toBe(2);
+  });
+
+  it("converts inches into the feet a roll is sold in", () => {
+    const [row] = orderUse(100, { parts: [c("phototop", 11, "in")] }, { materials });
+    expect(row.unit).toBe("ft");
+    expect(row.amount).toBeCloseTo(91.6667, 4);
+    expect(row.packs).toBe(1);
+  });
+
+  it("leaves out parts still to be answered, and gives nothing for no pieces", () => {
+    const product = { parts: [c("burlap", null, "cm"), c("rope", 1, "piece"), c("gone", 5, "cm"), c("eyelet", 2)] };
+    expect(orderUse(10, product, { materials }).map((r) => r.materialId)).toEqual(["eyelet"]);
+    expect(orderUse(0, { parts: [c("burlap", 25, "cm")] }, { materials })).toEqual([]);
   });
 });

@@ -4,6 +4,7 @@
 import { z } from "zod";
 import type { AskBrief, Idea, IdeaKit } from "../ideas";
 import type { ItemCategory } from "../types";
+import { UNITS, type Unit } from "../units";
 
 const NewMaterialOut = z.object({
   name: z.string().describe('A plain name she can shop for, e.g. "Satin ribbon 1 cm, red".'),
@@ -31,7 +32,12 @@ const IdeaPartOut = z.object({
   color_mode: z.enum(["color", "bw"]).nullable(),
   coverage: z.enum(["light", "half", "full"]).nullable().describe('Printed parts: "light" mostly text or line art, "half" about half pictures or color, "full" photo or solid color edge to edge.'),
   print_minutes: z.number().describe("Printed parts: minutes her printer takes to print one sheet. 0 for other parts."),
-  quantity: z.number().describe("Component parts: how many go into one finished piece. 0 for other parts."),
+  quantity: z.number().describe("Component parts: how much goes into one finished piece, in unit (30 for 30 cm of ribbon, 1 for one bag). 0 for other parts."),
+  unit: z
+    .enum(UNITS as [Unit, ...Unit[]])
+    .describe(
+      'Component parts: what quantity is counted in. "piece" for things counted (bags, eyelets, cards); for an item sold by length, volume or weight, a unit of that kind (cm, in, mm, m, ft, yd; ml, l; g, kg). "piece" for printed and machine parts.',
+    ),
   machine: z.string().describe('Machine parts: the exact name of one of her machines (not a printer). "" otherwise.'),
   minutes: z.number().describe("Machine parts: minutes on the machine for one finished piece. 0 for other parts."),
 });
@@ -94,7 +100,8 @@ export type VariantsOut = z.infer<typeof VariantsOut>;
 /** What the server tells the model about her shop: names only, never prices. */
 export interface ShopNames {
   papers: { name: string; size: string | null }[];
-  items: { name: string; kind: ItemCategory }[];
+  /** unit: what the item is bought by (pieces, or a length, volume or weight). Missing means pieces. */
+  items: { name: string; kind: ItemCategory; unit?: Unit }[];
   printers: string[];
   machines: { name: string; kind: string }[];
   products: { name: string; type: string | null; size: string | null }[];

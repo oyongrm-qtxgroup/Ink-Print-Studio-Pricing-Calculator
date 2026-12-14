@@ -4,9 +4,10 @@
 // calculator as her products. Pure functions only.
 import { round2, type ColorMode, type CostBreakdown, type PriceResult, priceResult } from "./calc";
 import type { Coverage } from "./ink";
-import { costProduct, newKey, norm, onlyPrinter, sheetYield, type Missing } from "./recipe";
+import { costProduct, newKey, norm, onlyPrinter, partUnitOf, sheetYield, type Missing } from "./recipe";
 import { addDays, daysBetween, type Occurrence } from "./seasons";
-import { otherMachinesOf, printersOf, type AiField, type Category, type Library, type Part, type Product } from "./types";
+import { otherMachinesOf, printersOf, unitOf, type AiField, type Category, type Library, type Material, type Part, type Product } from "./types";
+import { isCounted, isUnit, useUnitFor, type Unit } from "./units";
 
 /** Occasions she is often asked to make things for, one tap each on the Ideas tab. */
 export const QUICK_PICKS = ["Baptism", "Birthday", "Debut", "Wedding", "Anniversary", "First communion", "Graduation", "School or company order", "Memorial"];
@@ -23,6 +24,8 @@ export interface NewMaterial {
   paper_size: string | null;
   /** How it is usually sold, e.g. "roll of 25 m". */
   pack_hint: string;
+  /** What it is bought by (m for a roll used by the cm), for her form. Missing on ideas from before units: pieces. */
+  unit?: Unit;
   /** Where a small shop usually buys it. */
   where: string;
 }
@@ -45,8 +48,13 @@ export interface IdeaPart {
   coverage: Coverage | null;
   /** Printed parts: minutes the printer takes for one sheet. */
   print_minutes: number | null;
-  /** Components: how many go into one piece. */
+  /** Components: how much goes into one piece, in `unit`. Null when it has to be asked. */
   quantity: number | null;
+  /**
+   * Components: the unit of the quantity: piece, or a length, volume or weight
+   * (30 cm of ribbon). Missing on ideas from before units: the material's own unit.
+   */
+  unit?: Unit | null;
   /** Machine parts: her machine, by name. */
   machine: string | null;
   /** Machine parts: minutes on it for one piece. */
@@ -168,6 +176,24 @@ export function unresolvedParts(idea: Pick<Idea, "recipe">, lib: Library): IdeaP
 }
 
 /**
+ * How much of a component goes into one piece, and in what unit, as her
+ * product will have it. An idea from before units has no unit: the
+ * material's own (null), as it always did. A length, volume or weight is
+ * never made up: a missing one stays missing (null) for her to fill in. When
+ * the unit no longer fits the material she has (she buys it by length now,
+ * or by the piece), it is asked again rather than guessed.
+ */
+export function ideaAmount(p: Pick<IdeaPart, "quantity" | "unit">, material: Material | undefined): { unit: Unit | null; quantity: number | null } {
+  const unit = isUnit(p.unit) ? p.unit : null;
+  const quantity = p.quantity ?? (unit && !isCounted(unit) ? null : 1);
+  if (material && partUnitOf({ unit }, material) === null) {
+    const buy = unitOf(material);
+    return { unit: useUnitFor(buy), quantity: isCounted(buy) ? 1 : null };
+  }
+  return { unit, quantity };
+}
+
+/**
  * The idea as a product of hers, ready for the calculator or for her to save.
  * Times follow the product's rules: for a product made several to a sheet,
  * her minutes and the machines' minutes are for one whole sheet.
@@ -221,13 +247,15 @@ export function ideaToProduct(idea: Pick<Idea, "title" | "recipe">, lib: Library
         ai_fields: fields,
       });
     } else {
+      const { unit, quantity } = ideaAmount(p, material);
       parts.push({
         ...base,
         kind: "component",
         label: material?.name ?? p.label,
         material_id: material?.id ?? null,
-        quantity: p.quantity ?? 1,
-        ai_fields: material ? ["quantity", "material_id"] : ["quantity"],
+        quantity,
+        unit,
+        ai_fields: [...(quantity != null ? (["quantity"] as const) : []), ...(material ? (["material_id"] as const) : [])],
       });
     }
   }

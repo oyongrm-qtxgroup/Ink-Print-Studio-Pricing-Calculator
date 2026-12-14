@@ -384,3 +384,31 @@ describe("an order of pieces printed several to a sheet", () => {
     expect(orderSheets(0, cost.parts)).toEqual([]);
   });
 });
+
+describe("component parts measured by length, volume or weight", () => {
+  const withRibbon: CostInput = {
+    ...a3Calendar,
+    parts: [...a3Calendar.parts, { kind: "component", label: "Jute burlap", quantity: 25, unitPrice: 0.29, unit: "cm", category: "extra" }],
+  };
+  const cost = costBreakdown(withRibbon);
+  const line = cost.parts[cost.parts.length - 1];
+
+  it("writes the amount with its unit and the price for one of that unit", () => {
+    expect(line.lines[0]).toEqual({ label: "Jute burlap", detail: "25 cm × 0.29", amount: 7.25 });
+    expect(line.category).toBe("extra");
+  });
+
+  it("adds into materials like any part, so the breakdown still adds up", () => {
+    expect(cost.materials).toBe(round2(173.1 + 7.25));
+    expect(cost.totalCost).toBe(round2(cost.materials + cost.time.amount + cost.overhead));
+  });
+
+  it("shows a price with more than two decimals in full", () => {
+    const c = costBreakdown({ ...a3Calendar, parts: [{ kind: "component", label: "Photo Top", quantity: 11, unitPrice: 519 / 164 / 12, unit: "in" }] });
+    expect(c.parts[0].lines[0]).toMatchObject({ detail: "11 in × 0.2637", amount: 2.9 });
+  });
+
+  it("pieces keep their old detail, with no unit", () => {
+    expect(cost.parts[2].lines[0].detail).toBe("1 × 12.00");
+  });
+});
