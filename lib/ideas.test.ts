@@ -187,6 +187,75 @@ describe("pricing an idea", () => {
   });
 });
 
+describe("an idea with things used by length, volume or weight", () => {
+  // Jute burlap bought 2 m to a roll for 58; the idea uses 30 cm of it.
+  const withBurlap: Library = {
+    ...lib,
+    materials: [...lib.materials, { id: "jute", name: "Jute burlap 5 cm", category: "extra", pack_price: 58, pack_size: 2, paper_size: null, unit: "m" }],
+  };
+  const tag = (ribbon: Partial<IdeaPart>) =>
+    idea({
+      hands_on_minutes: 2,
+      parts: [printed({ label: "Tag", material: "Cardstock 250gsm A4", pieces_per_sheet: 8, print_minutes: 1 }), component({ label: "Burlap", material: "Jute burlap 5 cm", ...ribbon })],
+    });
+
+  it("keeps the amount in the unit the idea gives, and costs it by the meter", () => {
+    const p = ideaToProduct(tag({ quantity: 30, unit: "cm" }), withBurlap, "x");
+    expect(p.parts[1]).toMatchObject({ kind: "component", material_id: "jute", quantity: 30, unit: "cm", ai_fields: ["quantity", "material_id"] });
+    const { cost } = costProduct(p, withBurlap);
+    // 58 for 2 m: 0.29 a cm, 30 cm = 8.70.
+    expect(cost!.parts.find((x) => x.label === "Jute burlap 5 cm")!.total).toBeCloseTo(8.7, 2);
+  });
+
+  it("asks how much when the idea counts in pieces something she buys by length", () => {
+    const p = ideaToProduct(tag({ quantity: 1, unit: "piece" }), withBurlap, "x");
+    expect(p.parts[1]).toMatchObject({ unit: "cm", quantity: null, ai_fields: ["material_id"] });
+    expect(costProduct(p, withBurlap).missing).toEqual([{ type: "part_quantity", part: 1 }, { type: "price" }]);
+  });
+
+  it("counts it again when she buys by the piece what the idea measured", () => {
+    const counted: Library = { ...withBurlap, materials: withBurlap.materials.map((m) => (m.id === "jute" ? { ...m, unit: "piece", pack_size: 10 } : m)) };
+    const p = ideaToProduct(tag({ quantity: 30, unit: "cm" }), counted, "x");
+    expect(p.parts[1]).toMatchObject({ unit: "piece", quantity: 1 });
+    expect(costProduct(p, counted).missing).toEqual([{ type: "price" }]);
+  });
+
+  it("leaves a missing length missing rather than guessing 1", () => {
+    const p = ideaToProduct(tag({ quantity: null, unit: "cm" }), withBurlap, "x");
+    expect(p.parts[1]).toMatchObject({ unit: "cm", quantity: null });
+  });
+
+  it("reads an idea saved before units in the material's own unit, as it always did", () => {
+    const p = ideaToProduct(tag({ quantity: 1, unit: undefined }), lib, "x");
+    expect(p.parts[1].unit).toBeNull();
+    // Her library item from before units, counted: one bag costs what it did.
+    const bag = ideaToProduct(idea({ parts: [printed({ material: "Cardstock 250gsm A4" }), component({ label: "Bag", material: "Clear OPP bag 4x6" })] }), lib, "x");
+    expect(bag.parts[1]).toMatchObject({ material_id: "bag", quantity: 1, unit: null });
+    expect(costProduct(bag, lib).cost!.parts.find((x) => x.label === "Clear OPP bag 4x6")!.total).toBe(1);
+  });
+
+  it("prices a new roll once she adds it, by the meter", () => {
+    const rope = idea({
+      hands_on_minutes: 1,
+      parts: [
+        printed({ label: "Tag", material: "Cardstock 250gsm A4", pieces_per_sheet: 8, print_minutes: 1 }),
+        component({
+          label: "Rope",
+          new_material: { name: "Jute rope 2 mm", category: "extra", paper_size: null, pack_hint: "200 m roll", where: "online shops", unit: "m" },
+          quantity: 30,
+          unit: "cm",
+        }),
+      ],
+    });
+    expect(costIdea(rope, lib).unpriced.map((m) => m.unit)).toEqual(["m"]);
+    const added: Library = { ...lib, materials: [...lib.materials, { id: "rope", name: "Jute rope 2 mm", category: "extra", pack_price: 199, pack_size: 200, paper_size: null, unit: "m" }] };
+    const before = costIdea(rope, lib);
+    const c = costIdea(rope, added);
+    // 199 for 200 m: 0.995 a meter, 30 cm = 0.30.
+    expect(c.cost!.totalCost).toBeCloseTo(before.partialCost! + 0.2985, 2);
+  });
+});
+
 describe("prices", () => {
   it("rounds up the way shops price", () => {
     expect(suggestedPrice(12, 0.3)).toBe(18); // 17.14

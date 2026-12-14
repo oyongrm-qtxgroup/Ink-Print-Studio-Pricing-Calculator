@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitMaterials, type MaterialRow } from "./data";
+import { splitMaterials, unitsReadyIn, type MaterialRow } from "./data";
 import { isSheet, itemsOf, sheetsOf, type Material } from "./types";
 
 const row = (over: Partial<MaterialRow>): MaterialRow => ({
@@ -67,5 +67,45 @@ describe("sheets that go through the printer", () => {
   it("printed parts pick from the sheets; other parts from everything but paper", () => {
     expect(sheetsOf({ materials }).map((m) => m.id)).toEqual(["gloss", "magnet", "pvc-card"]);
     expect(itemsOf({ materials }).map((m) => m.id)).toEqual(["magnet", "pvc-card", "sintra", "film", "ring"]);
+  });
+});
+
+describe("what a material is counted in", () => {
+  it("before the units update, rows have no unit and materials stay pieces", () => {
+    const rows = [row({ id: "gloss" }), row({ id: "eye", category: "binding", paper_size: null })];
+    const { priced } = splitMaterials(rows);
+    expect(priced.every((m) => m.unit === undefined)).toBe(true);
+    expect(unitsReadyIn(rows)).toBe(false);
+    // No materials at all: it cannot tell, so it offers pieces only.
+    expect(unitsReadyIn([])).toBe(false);
+  });
+
+  it("after it, each material keeps its unit", () => {
+    const rows = [
+      row({ id: "gloss", unit: "piece" }),
+      row({ id: "burlap", name: "Jute burlap", category: "extra", pack_price: "58.00", pack_size: "2.000", paper_size: null, unit: "m" }),
+      row({ id: "phototop", name: "Photo Top", category: "lamination", pack_price: "519.00", pack_size: "164.000", paper_size: null, unit: "ft" }),
+    ];
+    expect(unitsReadyIn(rows)).toBe(true);
+    expect(splitMaterials(rows).priced).toEqual([
+      { id: "gloss", name: "x", category: "paper", pack_price: 133, pack_size: 50, paper_size: "A4", unit: "piece" },
+      { id: "burlap", name: "Jute burlap", category: "extra", pack_price: 58, pack_size: 2, paper_size: null, unit: "m" },
+      { id: "phototop", name: "Photo Top", category: "lamination", pack_price: 519, pack_size: 164, paper_size: null, unit: "ft" },
+    ]);
+  });
+
+  it("a material waiting for a price keeps its unit for when it is priced", () => {
+    const { toPrice } = splitMaterials([row({ id: "tape", name: "Double-Sided Tape", category: "binding", pack_price: null, pack_size: null, paper_size: null, unit: "m" })]);
+    expect(toPrice).toEqual([{ id: "tape", name: "Double-Sided Tape", category: "binding", paper_size: null, unit: "m" }]);
+  });
+
+  it("a unit it does not know is read as pieces, and a sheet that goes through the printer is always pieces", () => {
+    const { priced } = splitMaterials([
+      row({ id: "odd", category: "extra", paper_size: null, unit: "furlong" }),
+      row({ id: "null", category: "extra", paper_size: null, unit: null }),
+      row({ id: "paper", unit: "m" }),
+      row({ id: "magnet", category: "specialty", paper_size: "A4", unit: "m" }),
+    ]);
+    expect(priced.map((m) => m.unit)).toEqual(["piece", "piece", "piece", "piece"]);
   });
 });

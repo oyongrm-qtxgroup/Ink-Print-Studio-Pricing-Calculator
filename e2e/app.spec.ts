@@ -807,7 +807,8 @@ test("orders: paid, partly paid or not paid yet", async () => {
   await page.getByRole("group", { name: "Period" }).getByRole("button", { name: "All time" }).click();
   await expect(page.getByTestId("kpi-sales")).toHaveText("₱10,670.00");
 
-  // the new-order sheet starts on not paid yet
+  // the new-order sheet starts on not paid yet (the floating button hid on the way down: scroll back up, as she would)
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.getByRole("button", { name: "Log an order", exact: true }).click();
   let sheet = page.getByRole("dialog", { name: "Log an order" });
   await expect(sheet.getByRole("group", { name: "Payment" }).getByRole("button", { name: "Not paid yet" })).toHaveAttribute("aria-pressed", "true");
@@ -1080,6 +1081,136 @@ test("gift tags printed four to an A4: the sheet is shared by its pieces", async
   await page.getByRole("button", { name: "Show profit" }).click();
   await expect(page.getByTestId("breakdown").getByTestId("materials")).toHaveText("7.11"); // 2.66 + 4.45
   await expect(page.getByTestId("breakdown").getByTestId("order-sheets")).toHaveCount(0);
+});
+
+/** A peso amount on screen as a number: "₱1,234.50" → 1234.5. */
+async function pesos(where: ReturnType<Page["getByTestId"]>): Promise<number> {
+  return Number(((await where.textContent()) ?? "").replace(/[^\d.-]/g, ""));
+}
+
+test("jute burlap bought by the roll: 25 cm a piece, an order, sales, and a price change", async () => {
+  // Late in the run, so the earlier counts and screenshots stay as they were.
+  // Bought by length: a 2 m roll for ₱58, as her burlap with lace comes.
+  await page.goto("/materials/new");
+  await page.getByLabel("Name").fill("Jute burlap 5 cm");
+  await page.getByRole("button", { name: "Extras", exact: true }).click();
+  const by = page.getByRole("group", { name: "Bought by" });
+  await expect(by.getByRole("button", { name: "Pieces" })).toHaveAttribute("aria-pressed", "true");
+  await by.getByRole("button", { name: "Length" }).click();
+  await expect(page.getByRole("group", { name: "Unit" }).getByRole("button", { name: "meters", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByLabel("Price of one roll").fill("58");
+  await page.getByLabel("Length of one roll").fill("2");
+  await expect(page.getByText("₱29.00 per meter · ₱0.29 per cm")).toBeVisible();
+  await page.getByRole("button", { name: "Save material" }).click();
+  await expect(page).toHaveURL(/\/materials$/);
+  const row = page.locator(".item").filter({ hasText: "Jute burlap 5 cm" });
+  await expect(row).toContainText("2 m a roll for ₱58.00");
+  await expect(row.getByTestId("unit-price")).toHaveText("₱29.00 a meter");
+
+  // A tag with 25 cm of it: the cm is offered first, and the cost shows as she types.
+  await page.goto("/new");
+  await page.getByRole("button", { name: "Enter it by hand" }).click();
+  await page.getByLabel("Product name").fill("Rustic jute gift tag");
+  const tagSize = page.locator(".field").filter({ has: page.locator(".label", { hasText: /^Size$/ }) });
+  await tagSize.getByRole("button", { name: "Other", exact: true }).click();
+  await tagSize.getByLabel("Other paper size").fill("4x4");
+  await page.getByRole("button", { name: "+ Add a printed part" }).click();
+  const tag = page.getByTestId("printed-part").nth(0);
+  await tag.getByRole("button", { name: "Glossy paper 260gsm A4" }).click();
+  await tag.getByRole("button", { name: "1", exact: true }).click();
+  await tag.getByTestId("part-printer").getByRole("button", { name: "Photo printer A3" }).click();
+  await tag.getByRole("button", { name: "Full photo" }).click();
+  await tag.getByTestId("print-time").getByRole("button", { name: "2 min", exact: true }).click();
+  await page.getByRole("button", { name: "Jute burlap 5 cm", exact: true }).click();
+  const amount = page.getByTestId("component-amount");
+  await expect(amount.locator(".label")).toHaveText("Jute burlap 5 cm · in one piece");
+  await expect(amount.getByRole("group", { name: "Jute burlap 5 cm unit" }).getByRole("button", { name: "cm", exact: true })).toHaveAttribute("aria-pressed", "true");
+  // nothing filled in for her: a length is never guessed
+  await expect(page.getByText("all answered")).toHaveCount(0);
+  await amount.getByLabel("Jute burlap 5 cm amount").fill("25");
+  await expect(amount.getByTestId("amount-cost")).toHaveText("₱7.25 for one piece · 0.25 m of a 2 m roll");
+  await expect(page.getByText("all answered")).toBeVisible();
+  await page.getByRole("button", { name: "Looks right" }).click();
+  await page.getByRole("button", { name: "5 min", exact: true }).click();
+  await page.getByLabel("Selling price").fill("25");
+  await page.getByRole("button", { name: "50", exact: true }).click();
+  await page.getByRole("button", { name: "Show profit" }).click();
+
+  const b = page.getByTestId("breakdown");
+  // ₱58 ÷ 200 cm = ₱0.29 a cm, × 25 = ₱7.25; with the paper (2.66) and the ink (4.45)
+  await expect(b.getByText("Jute burlap 5 cm, 25 cm × 0.29")).toBeVisible();
+  await expect(b.getByTestId("materials")).toHaveText("14.36");
+  // 50 tags × 25 cm = 12.5 m: 7 rolls of 2 m
+  await expect(b.getByTestId("order-use")).toHaveText("Jute burlap 5 cm: 12.5 m · 7 rolls of 2 m");
+  const cost = await pesos(b.getByTestId("total-cost"));
+  await page.getByRole("button", { name: "Save product" }).click();
+  await expect(page).toHaveURL(/\/products\/[^/]+$/);
+  const productUrl = page.url();
+
+  // read back from the database: still 25 cm
+  await page.getByRole("button", { name: "Edit recipe" }).click();
+  const saved = page.getByTestId("component-amount");
+  await expect(saved.getByLabel("Jute burlap 5 cm amount")).toHaveValue("25");
+  await expect(saved.getByRole("group", { name: "Jute burlap 5 cm unit" }).getByRole("button", { name: "cm", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+  // An order of 10: its cost is the tag's cost today, burlap included
+  await page.goto("/sales");
+  const profitBefore = await pesos(page.getByTestId("kpi-profit"));
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.getByRole("button", { name: "Log an order", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Log an order" });
+  await sheet.getByLabel("Add a product").selectOption({ label: "Rustic jute gift tag (₱25.00)" });
+  await sheet.getByRole("group", { name: "Rustic jute gift tag" }).getByLabel("Pieces").fill("10");
+  const total = sheet.getByTestId("order-total");
+  await expect(total).toContainText("Total for 10 pieces₱250.00");
+  const orderProfit = Number(((await total.locator(".r").nth(1).locator("span").nth(1).textContent()) ?? "").replace(/[^\d.-]/g, ""));
+  expect(orderProfit).toBeCloseTo(250 - 10 * cost, 1);
+  await sheet.getByRole("button", { name: "Save order" }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId("kpi-profit")).not.toHaveText(`₱${profitBefore.toLocaleString("en-US", { minimumFractionDigits: 2 })}`);
+  const profitAfter = await pesos(page.getByTestId("kpi-profit"));
+  expect(profitAfter - profitBefore).toBeCloseTo(orderProfit, 2);
+
+  // The roll doubles in price: the tag costs more from now on, the order she logged keeps its cost
+  await page.goto("/materials");
+  await page.locator(".item").filter({ hasText: "Jute burlap 5 cm" }).click();
+  await page.getByLabel("Price of one roll").fill("116");
+  await page.getByRole("button", { name: "Save material" }).click();
+  await expect(page).toHaveURL(/\/materials/);
+  await page.goto(productUrl);
+  await expect(page.getByTestId("breakdown").getByText("Jute burlap 5 cm, 25 cm × 0.58")).toBeVisible();
+  await expect(page.getByTestId("breakdown").getByTestId("materials")).toHaveText("21.61"); // 14.36 + 7.25
+  await page.goto("/sales");
+  await expect(page.getByTestId("kpi-profit")).toHaveText(`₱${profitAfter.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+
+  // Now she buys it by the piece: the tag asks again how much goes in, nothing is converted
+  await page.goto("/materials");
+  await page.locator(".item").filter({ hasText: "Jute burlap 5 cm" }).click();
+  await page.getByRole("group", { name: "Bought by" }).getByRole("button", { name: "Pieces" }).click();
+  await expect(page.getByTestId("measure-changed")).toHaveText("1 product uses it by length. Once saved, it asks how much of it goes into one piece.");
+  await expect(page.getByLabel("Pieces in the pack")).toHaveValue("");
+  await page.getByLabel("Pieces in the pack").fill("2");
+  await page.getByRole("button", { name: "Save material" }).click();
+  await expect(page).toHaveURL(/\/materials/);
+  await expect(page.locator(".item").filter({ hasText: "Jute burlap 5 cm" })).toContainText("2 in a pack for ₱116.00");
+  await page.goto(productUrl);
+  await page.getByRole("button", { name: "Edit recipe" }).click();
+  const asked = page.getByTestId("component-amount");
+  await expect(asked).toHaveClass(/ask/);
+  await expect(asked.locator(".label")).toHaveText("Jute burlap 5 cm is now bought by the piece · how much goes into one piece?");
+  await asked.getByRole("button", { name: "More Jute burlap 5 cm quantity" }).click();
+  // answered: an ordinary counted item again, one to a tag
+  await expect(page.getByTestId("component-amount")).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Jute burlap 5 cm quantity" }).locator("output")).toHaveText("1");
+  await expect(page.getByText("all answered")).toBeVisible();
+  await page.getByRole("button", { name: "Looks right" }).click();
+  await page.getByRole("button", { name: "Show profit" }).click();
+  // ₱116 for a pack of 2: ₱58 each
+  await expect(page.getByTestId("breakdown").getByText("Jute burlap 5 cm, 1 × 58.00")).toBeVisible();
+  await expect(page.getByTestId("breakdown").getByTestId("order-use")).toHaveCount(0);
+  await page.getByRole("button", { name: "Save product" }).click();
+  await expect(page).toHaveURL(/\/products\/[^/]+$/);
+  await expect(page.getByTestId("breakdown").getByText("Jute burlap 5 cm, 1 × 58.00")).toBeVisible();
 });
 
 test("sign out and back in keeps everything", async () => {

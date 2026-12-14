@@ -47,11 +47,16 @@ function MaterialEdit() {
     <div className="app narrow">
       <TopBar title={waiting ? "Add its price" : existing ? "Edit material" : "New material"} back={back} />
       <div className="body">
-        {waiting && <p className="help">{waiting.name} is on your list without a price. Add what a pack costs and how many are in it, and products can use it.</p>}
+        {waiting && (
+          <p className="help">
+            {waiting.name} is on your list without a price. Add what a pack (or a roll) costs and how much is in it, and products can use it.
+          </p>
+        )}
         <MaterialForm
           key={existing?.id ?? "new"}
           initial={existing ?? (startCategory ? { category: startCategory } : undefined)}
           submitLabel={waiting ? "Save price" : undefined}
+          usedIn={usedIn.length}
           onSaved={async () => {
             await reload();
             router.push(back);

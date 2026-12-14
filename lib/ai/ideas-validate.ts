@@ -7,7 +7,8 @@ import { sizeInMm } from "../ink";
 import { norm } from "../recipe";
 import { productSales } from "../sales";
 import { canonicalSize } from "../sizes";
-import { ITEM_CATEGORIES, itemsOf, otherMachinesOf, printersOf, sheetsOf, type Category, type Library, type Order, type Product } from "../types";
+import { ITEM_CATEGORIES, itemsOf, otherMachinesOf, printersOf, sheetsOf, unitOf, type Category, type Library, type Order, type Product } from "../types";
+import { buyUnitFor, isCounted, isUnit, sameMeasure, useUnitFor, type Unit } from "../units";
 import type { GenerateOut, IdeaDraft, IdeaOut, KitOut, MissingOccasion, OccasionSuggestion, ShopNames, VariantDraft, VariantsOut } from "./ideas-schema";
 
 export const clean = (s: unknown, max: number) => (typeof s === "string" ? s.trim().replace(/\s+/g, " ").slice(0, max) : "");
@@ -18,7 +19,7 @@ export function shopNames(lib: Library, products: Product[], orders: Order[], to
   const sales = productSales(orders.filter((o) => o.ordered_on >= yearAgo));
   return {
     papers: sheetsOf(lib).map((m) => ({ name: m.name, size: m.paper_size })),
-    items: itemsOf(lib).map((m) => ({ name: m.name, kind: m.category })),
+    items: itemsOf(lib).map((m) => ({ name: m.name, kind: m.category, unit: unitOf(m) })),
     printers: printersOf(lib).map((m) => m.name),
     machines: otherMachinesOf(lib).map((m) => ({ name: m.name, kind: m.kind })),
     products: products.slice(0, 60).map((p) => ({ name: p.name, type: p.product_type, size: p.size })),
@@ -60,7 +61,7 @@ function pick(list: string[], name: unknown): string | null {
   return byKey.get(norm(name)) ?? byKey.get(norm(name.replace(/\s*[[(][^\])]{1,30}[\])]\s*$/, ""))) ?? null;
 }
 
-function newMaterial(raw: IdeaOut["parts"][number]["new_material"], fallbackName: string, printed: boolean): NewMaterial | null {
+function newMaterial(raw: IdeaOut["parts"][number]["new_material"], fallbackName: string, printed: boolean, use: Unit = "piece"): NewMaterial | null {
   const name = text(raw?.name, 80) || text(fallbackName, 80);
   if (!name) return null;
   // A printed part is printed on paper, or on a specialty sheet (magnetic, PVC, PET); anything else is an item of its own kind.
@@ -78,7 +79,22 @@ function newMaterial(raw: IdeaOut["parts"][number]["new_material"], fallbackName
     paper_size: printed ? canonicalSize(clean(raw?.paper_size, 20), sizeInMm) || "A4" : null,
     pack_hint: text(raw?.pack_hint, 60),
     where: text(raw?.where, 80),
+    // A sheet is counted; a thing used by the cm is bought by the meter.
+    unit: printed ? "piece" : buyUnitFor(use),
   };
+}
+
+/**
+ * A component's amount: in the unit the model wrote when it fits the item,
+ * else in the item's own kind of unit with the amount left for her to fill
+ * in (null). A length is never made up: a missing one stays missing.
+ */
+function componentAmount(p: IdeaOut["parts"][number], itemUnit: Unit | null): { unit: Unit; quantity: number | null } {
+  const asked: Unit = isUnit(p.unit) ? p.unit : "piece";
+  const unit = itemUnit && !sameMeasure(asked, itemUnit) ? useUnitFor(itemUnit) : asked;
+  if (isCounted(unit)) return { unit, quantity: unit === asked ? num(p.quantity, 0.01, 1000, 1) : 1 };
+  const q = unit === asked ? num(p.quantity, 0.01, 10000, 0) : 0;
+  return { unit, quantity: q > 0 ? q : null };
 }
 
 function cleanPart(p: IdeaOut["parts"][number], names: ShopNames): IdeaPart | null {
@@ -112,11 +128,13 @@ function cleanPart(p: IdeaOut["parts"][number], names: ShopNames): IdeaPart | nu
 
   const list = kind === "printed" ? names.papers.map((x) => x.name) : names.items.map((x) => x.name);
   const material = pick(list, p.material);
-  const bought = material ? null : newMaterial(p.new_material, (typeof p.material === "string" && p.material.trim()) || label, kind === "printed");
+  const itemUnit = material && kind === "component" ? (names.items.find((x) => x.name === material)?.unit ?? "piece") : null;
+  const amount = kind === "component" ? componentAmount(p, itemUnit) : null;
+  const bought = material ? null : newMaterial(p.new_material, (typeof p.material === "string" && p.material.trim()) || label, kind === "printed", amount?.unit);
   if (!material && !bought) return null;
 
   if (kind === "component") {
-    return { ...base, label: label || (material ?? bought!.name), material, new_material: bought, quantity: num(p.quantity, 0.01, 1000, 1) };
+    return { ...base, label: label || (material ?? bought!.name), material, new_material: bought, quantity: amount!.quantity, unit: amount!.unit };
   }
   const per = int(p.pieces_per_sheet, 1, 200, 1);
   return {

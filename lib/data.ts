@@ -2,7 +2,9 @@
 // to the signed-in user's own rows, so no user_id filters are needed here.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { piecesPerSheetOf } from "./recipe";
+import { isUnit, toUnit } from "./units";
 import {
+  isSheet,
   SHEET_CATEGORIES,
   type AiField,
   type Ink,
@@ -29,14 +31,16 @@ function check<T>(res: { data: T; error: { message: string } | null }): T {
 export async function loadLibrary(sb: SupabaseClient): Promise<Library> {
   const [settings, materials, machines, inks, inkRates] = await Promise.all([
     sb.from("settings").select("*").maybeSingle(),
-    sb.from("materials").select("id,name,category,pack_price,pack_size,paper_size").order("name"),
+    // Every column: unit is there only once the units update is applied.
+    sb.from("materials").select("*").order("name"),
     // The printers table holds every machine, of every kind.
     sb.from("printers").select("id,name,kind,wear_mode,wear_per_side,printer_price,lifetime_pages,years,watts,ink_mode").order("name"),
     sb.from("inks").select("id,printer_id,position,name,bottle_price,bottle_ml").order("position"),
     sb.from("ink_rates").select("id,printer_id,paper_size,color_mode,cost_per_side").order("paper_size"),
   ]);
   const s = check(settings) as Settings | null;
-  const { priced, toPrice } = splitMaterials(check(materials) as MaterialRow[]);
+  const materialRows = check(materials) as MaterialRow[];
+  const { priced, toPrice } = splitMaterials(materialRows);
   return {
     settings: s
       ? {
@@ -55,6 +59,7 @@ export async function loadLibrary(sb: SupabaseClient): Promise<Library> {
       : null,
     materials: priced,
     toPrice,
+    unitsReady: unitsReadyIn(materialRows),
     machines: (check(machines) as Machine[]).map((p) => ({
       ...p,
       kind: p.kind ?? "printer",
@@ -78,6 +83,22 @@ export interface MaterialRow {
   pack_price: number | string | null;
   pack_size: number | string | null;
   paper_size: string | null;
+  /** Missing until the material_units migration is applied. */
+  unit?: string | null;
+}
+
+/**
+ * Whether the database stores units: its rows come with the column. With no
+ * materials at all it cannot tell, so the first material is saved in pieces.
+ */
+export function unitsReadyIn(rows: MaterialRow[]): boolean {
+  return rows.some((r) => "unit" in r);
+}
+
+/** A row's unit, when the database has the column: pieces for a sheet that goes through the printer, whatever it says. */
+function rowUnit(m: MaterialRow): Pick<Material, "unit"> {
+  if (!("unit" in m)) return {};
+  return { unit: isSheet(m) ? "piece" : toUnit(m.unit) };
 }
 
 /**
@@ -91,9 +112,9 @@ export function splitMaterials(rows: MaterialRow[]): { priced: Material[]; toPri
     const price = n(m.pack_price);
     const size = n(m.pack_size);
     if (price === null || size === null || !(size > 0)) {
-      toPrice.push({ id: m.id, name: m.name, category: m.category, paper_size: m.paper_size });
+      toPrice.push({ id: m.id, name: m.name, category: m.category, paper_size: m.paper_size, ...rowUnit(m) });
     } else {
-      priced.push({ id: m.id, name: m.name, category: m.category, pack_price: price, pack_size: size, paper_size: m.paper_size });
+      priced.push({ id: m.id, name: m.name, category: m.category, pack_price: price, pack_size: size, paper_size: m.paper_size, ...rowUnit(m) });
     }
   }
   return { priced, toPrice };
@@ -110,6 +131,8 @@ interface PartRow {
   sides: number | null;
   color_mode: Part["color_mode"];
   quantity: number | null;
+  /** Missing until the material_units migration is applied. */
+  unit?: string | null;
   coverage: Part["coverage"];
   machine_id: string | null;
   printer_id: string | null;
@@ -143,6 +166,7 @@ function toProduct(r: ProductRow): Product {
         sides: p.sides === 1 || p.sides === 2 ? p.sides : null,
         color_mode: p.color_mode,
         quantity: n(p.quantity),
+        unit: p.kind === "component" && isUnit(p.unit) ? p.unit : null,
         coverage: p.coverage ?? null,
         machine_id: p.machine_id ?? null,
         printer_id: p.printer_id ?? null,
@@ -186,6 +210,8 @@ export async function saveProduct(sb: SupabaseClient, p: Product): Promise<void>
       sides: x.kind === "printed" ? x.sides : null,
       color_mode: x.kind === "printed" ? x.color_mode : null,
       quantity: x.kind === "component" ? x.quantity : null,
+      // The unit the quantity is in. Null: the material's own (the database fills it in).
+      unit: x.kind === "component" && isUnit(x.unit) ? x.unit : null,
       coverage: x.kind === "printed" ? x.coverage : null,
       machine_id: x.kind === "machine" ? x.machine_id : null,
       printer_id: x.kind === "printed" ? x.printer_id : null,
@@ -226,9 +252,11 @@ export async function saveMaterial(sb: SupabaseClient, m: Omit<Material, "id"> &
     // Paper always has a sheet size; a specialty sheet keeps one when it goes through the printer.
     paper_size: SHEET_CATEGORIES.includes(m.category) ? m.paper_size?.trim() || null : null,
   };
+  // Sent only when the form knows the database stores units; a sheet is always counted in sheets.
+  const withUnit = m.unit === undefined ? row : { ...row, unit: isSheet(row) ? "piece" : m.unit };
   const res = m.id
-    ? await sb.from("materials").update(row).eq("id", m.id).select().single()
-    : await sb.from("materials").insert(row).select().single();
+    ? await sb.from("materials").update(withUnit).eq("id", m.id).select().single()
+    : await sb.from("materials").insert(withUnit).select().single();
   if (res.error?.code === "23505") throw new Error("You already have a material with that name.");
   return check(res) as Material;
 }

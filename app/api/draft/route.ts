@@ -49,7 +49,7 @@ export async function POST(req: Request) {
 
   // Library names (RLS limits these to her own rows).
   const [mats, tpls] = await Promise.all([
-    sb.from("materials").select("id,name,category,pack_price,pack_size,paper_size"),
+    sb.from("materials").select("*"),
     sb.from("products").select("id,name,product_type,size").eq("is_template", true),
   ]);
   if (mats.error || tpls.error) return reply({ ok: false, reason: "failed", message: "Could not read your materials." }, 500);

@@ -35,8 +35,12 @@ export interface PrintedPartCost {
 export interface ComponentPartCost {
   kind: "component";
   label: string;
+  /** How much goes into one piece, in `unit` (pieces when there is none). */
   quantity: number;
+  /** Price of one of `unit`: ₱0.29 a cm of a ₱58, 2 m roll. */
   unitPrice: number;
+  /** The unit of a measured quantity, as written after a number ("cm", "in", "ml"). Missing for pieces. */
+  unit?: string;
   /** The kind of material (binding, extras, packaging), for its color in the breakdown. */
   category?: string;
 }
@@ -260,7 +264,7 @@ export function costBreakdown(input: CostInput): CostBreakdown {
     }
     const line: Line = {
       label: part.label,
-      detail: `${qty(part.quantity)} × ${rate(part.unitPrice)}`,
+      detail: `${qty(part.quantity)}${part.unit ? ` ${part.unit}` : ""} × ${rate(part.unitPrice)}`,
       amount: round2(part.quantity * part.unitPrice),
     };
     return { label: part.label, kind: part.kind, category: part.category, lines: [line], total: line.amount };

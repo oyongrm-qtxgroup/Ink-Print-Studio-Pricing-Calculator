@@ -1,13 +1,27 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { rate } from "@/lib/calc";
+import { peso, rate } from "@/lib/calc";
 import type { ColorMode } from "@/lib/calc";
 import { saveInkRate, saveMachineWatts, saveSettings } from "@/lib/data";
 import type { Draft } from "@/lib/draft";
 import { COVERAGE_HELP, COVERAGE_LABEL, piecesThatFit, type Coverage } from "@/lib/ink";
 import { groupForKind, groupOf, SIZE_GROUPS } from "@/lib/sizes";
-import { defaultPrinterFor, missingFor, newMachinePart, newPart, norm, piecesPerSheetOf, sheetYield, type Missing } from "@/lib/recipe";
+import {
+  defaultPrinterFor,
+  missingFor,
+  newComponentPart,
+  newMachinePart,
+  newPart,
+  norm,
+  partUnitOf,
+  partUnitPrice,
+  pickComponentMaterial,
+  piecesPerSheetOf,
+  sheetYield,
+  type Missing,
+} from "@/lib/recipe";
+import { aPack, convert, formatQty, isCounted, MEASURE_BY, measureOf, UNIT_INFO, USE_UNITS, useUnitFor } from "@/lib/units";
 import {
   CATEGORY_LABEL,
   isSheet,
@@ -23,6 +37,7 @@ import {
   type Material,
   type Part,
   type Product,
+  unitOf,
 } from "@/lib/types";
 import { useApp } from "./AppProvider";
 import { COLOR_LABEL, ElectricityRateInput, InkCostInput, MachineForm, MaterialForm, SizeChips } from "./forms";
@@ -90,6 +105,9 @@ export function PartsStep({
       ),
     }));
   const removePart = (key: string) => update((prod) => ({ ...prod, parts: prod.parts.filter((x) => x.key !== key) }));
+  /** A material picked for a component: its unit follows the material, and an amount that no longer fits is asked again. */
+  const pickFor = (key: string, m: Material) =>
+    update((prod) => ({ ...prod, parts: prod.parts.map((x) => (x.key === key ? pickComponentMaterial(x, m) : x)) }));
   const addPart = (part: Part) => update((prod) => ({ ...prod, parts: [...prod.parts, part] }));
 
   function paperOptions(part: Part): Material[] {
@@ -453,7 +471,7 @@ export function PartsStep({
                   <Chip
                     key={m.id}
                     suggest={(c.candidates ?? []).some((n) => norm(n) === norm(m.name))}
-                    onClick={() => setPart(c.key, { material_id: m.id, label: m.name }, ["material_id"])}
+                    onClick={() => pickFor(c.key, m)}
                   >
                     {m.name}
                   </Chip>
@@ -480,10 +498,7 @@ export function PartsStep({
           {others
             .filter((m) => !components.some((c) => c.material_id === m.id))
             .map((m) => (
-              <Chip
-                key={m.id}
-                onClick={() => addPart({ ...newPart("component", m.name), material_id: m.id, quantity: 1 })}
-              >
+              <Chip key={m.id} onClick={() => addPart(newComponentPart(m))}>
                 <Swatch kind={m.category} size="sm" />
                 {m.name}
               </Chip>
@@ -497,6 +512,18 @@ export function PartsStep({
           .map((c) => {
             const m = others.find((x) => x.id === c.material_id);
             const i = idx(c);
+            // Bought by length, volume or weight, or asked again because it no longer is pieces: typed with its unit.
+            if (m && (!isCounted(unitOf(m)) || missingOf(i, "part_unit"))) {
+              return (
+                <ComponentAmount
+                  key={c.key}
+                  part={c}
+                  material={m}
+                  ask={missingOf(i, "part_quantity") || missingOf(i, "part_unit")}
+                  onChange={(patch) => setPart(c.key, patch, ["quantity"])}
+                />
+              );
+            }
             return (
               <div key={c.key} className={missingOf(i, "part_quantity") ? "ask" : "row"} style={{ justifyContent: "space-between" }}>
                 <span>{m?.name ?? c.label}</span>
@@ -675,14 +702,81 @@ export function PartsStep({
             submitLabel="Save to materials"
             onSaved={async (m) => {
               await reload();
-              if (adding.partKey) setPart(adding.partKey, { material_id: m.id, ...(adding.kind === "component" ? { label: m.name } : {}) }, ["material_id"]);
+              if (adding.partKey && adding.kind === "component") pickFor(adding.partKey, m);
+              else if (adding.partKey) setPart(adding.partKey, { material_id: m.id }, ["material_id"]);
               else if (isSheet(m))
                 addPart({ ...newPart("printed", "Printed sheet"), material_id: m.id, sides: 1, color_mode: "color", printer_id: defaultPrinterFor(p, library) });
-              else addPart({ ...newPart("component", m.name), material_id: m.id, quantity: 1 });
+              else addPart(newComponentPart(m));
               setAdding(null);
             }}
           />
         </Sheet>
+      )}
+    </div>
+  );
+}
+
+/**
+ * How much of a material bought by length, volume or weight goes into one
+ * piece, in a unit she picks (25 cm of a 2 m roll, 11 in of a 164 ft roll),
+ * with what that costs. A part whose material is now bought by another
+ * measure (it was pieces) is asked again from empty, never converted.
+ */
+function ComponentAmount({
+  part,
+  material,
+  ask,
+  onChange,
+}: {
+  part: Part;
+  material: Material;
+  ask: boolean;
+  onChange: (patch: Partial<Part>) => void;
+}) {
+  const buy = unitOf(material);
+  const fits = partUnitOf(part, material);
+  const use = fits ?? useUnitFor(buy);
+  const value = fits ? part.quantity : null;
+  const measure = measureOf(buy);
+  const name = material.name;
+  const counted = isCounted(buy);
+  const hint =
+    value != null && value > 0
+      ? `${peso(value * partUnitPrice(material, use))} for one piece${
+          counted ? "" : ` · ${formatQty(convert(value, use, buy), buy, 4)} of ${aPack(material.pack_size, buy)}`
+        }`
+      : null;
+  return (
+    <div className={ask ? "ask" : "field"} data-testid="component-amount">
+      <span className="label">
+        {fits ? `${name} · in one piece` : `${name} is now bought ${MEASURE_BY[measure]} · how much goes into one piece?`}
+      </span>
+      {counted ? (
+        <Stepper label={`${name} quantity`} value={value} min={1} onChange={(v) => onChange({ quantity: v, unit: "piece" })} />
+      ) : (
+        <>
+          <AmountInput
+            ariaLabel={`${name} amount`}
+            value={value}
+            onChange={(v) => onChange({ quantity: v, unit: use })}
+            suffix={UNIT_INFO[use].short}
+            ai={part.ai_fields.includes("quantity")}
+            placeholder="0"
+            name={`amount-${part.key}`}
+          />
+          <div className="chips" role="group" aria-label={`${name} unit`}>
+            {USE_UNITS[measure].map((u) => (
+              <Chip key={u} on={!!fits && use === u} onClick={() => onChange({ unit: u, quantity: fits ? part.quantity : null })}>
+                {UNIT_INFO[u].short}
+              </Chip>
+            ))}
+          </div>
+        </>
+      )}
+      {hint && (
+        <span className="help" data-testid="amount-cost">
+          {hint}
+        </span>
       )}
     </div>
   );

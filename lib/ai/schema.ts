@@ -2,6 +2,7 @@
 // the model only describes the product; all money comes from the library.
 import { z } from "zod";
 import type { ItemCategory } from "../types";
+import { UNITS, type Unit } from "../units";
 
 export const Confidence = z.enum(["high", "medium", "low"]);
 
@@ -17,7 +18,10 @@ export const ModelPart = z.object({
     .describe(
       'Printed parts: how much of a typical sheet is covered in ink. "light" = mostly text or line art, "half" = about half pictures or color, "full" = photo or solid color edge to edge. Null for components.',
     ),
-  quantity: z.number().nullable().describe("Components: how many go into one finished piece. Null for printed parts."),
+  quantity: z.number().nullable().describe("Components: how much goes into one finished piece, in unit (30 for 30 cm of ribbon, 1 for one bag). Null for printed parts."),
+  unit: z
+    .enum(UNITS as [Unit, ...Unit[]])
+    .describe('Components: what quantity is counted in. "piece" for things counted; for an item sold by length, volume or weight, a unit of that kind (cm, in, mm, m, ft, yd; ml, l; g, kg). "piece" for printed parts.'),
   candidate_items: z
     .array(z.string())
     .describe("Exact names from the library list that could be this part's material, best first, at most 3. Empty if none fit."),
@@ -42,7 +46,8 @@ export type ModelPart = z.infer<typeof ModelPart>;
 /** What the server sends the model about the library: names only, never prices. */
 export interface LibraryNames {
   papers: { name: string; size: string | null }[];
-  items: { name: string; kind: ItemCategory }[];
+  /** unit: what the item is bought by. Missing means pieces. */
+  items: { name: string; kind: ItemCategory; unit?: Unit }[];
   templates: { name: string; type: string | null; size: string | null }[];
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askRequest, ASK_HALVES, drawRequest, frameFor, kitRequest, occasionName, recipeText, SEASON_HALVES, seasonRequest, shopText, stepsRequest, VARIANT_HALVES, variantsRequest } from "./ideas-prompts";
+import { askRequest, ASK_HALVES, IDEAS_SYSTEM, drawRequest, frameFor, kitRequest, occasionName, recipeText, SEASON_HALVES, seasonRequest, shopText, stepsRequest, VARIANT_HALVES, variantsRequest } from "./ideas-prompts";
 import { VARIANT_DIRECTIONS } from "./ideas-schema";
 import type { ShopNames } from "./ideas-schema";
 import type { Idea } from "../ideas";
@@ -48,6 +48,49 @@ describe("what the model is told", () => {
     expect(t).toContain("OTHER MACHINES\n- A4 laminator");
     expect(t).toContain("- Wall calendar A3: 120");
     expect(t).not.toMatch(/₱/);
+  });
+
+  it("lists items bought by length, volume or weight under their own heading, with the units to use", () => {
+    const t = shopText({
+      ...names,
+      items: [
+        ...names.items,
+        { name: "Jute burlap 5 cm", kind: "extra", unit: "m" },
+        { name: "Jute rope 2 mm", kind: "extra", unit: "ft" },
+        { name: "Glitter gold", kind: "extra", unit: "g" },
+        { name: "Mod Podge", kind: "binding", unit: "ml" },
+        { name: "Eyelets", kind: "binding", unit: "piece" },
+      ],
+    });
+    expect(t).toContain("Extras, sold by length (unit: cm, in, mm, m, ft, yd):\n- Jute burlap 5 cm\n- Jute rope 2 mm");
+    expect(t).toContain("Extras, sold by weight (unit: g, kg):\n- Glitter gold");
+    // Only measured extras: no empty "Extras:" heading above them.
+    expect(t).not.toContain("Extras:\n");
+    expect(t).toContain("Binding & Accessories:\n- Eyelets");
+    expect(t).toContain("Binding & Accessories, sold by volume (unit: ml, l):\n- Mod Podge");
+    expect(t).toContain("Packaging:\n- Clear OPP bag 4x6");
+  });
+
+  it("tells the model how to count a component", () => {
+    expect(IDEAS_SYSTEM).toContain('30 cm of ribbon is quantity 30, unit "cm"');
+    expect(IDEAS_SYSTEM).not.toContain("0.3 for 30 cm");
+  });
+
+  it("says a measured amount in its unit, and a counted one as before", () => {
+    const t = recipeText({
+      ...idea,
+      recipe: {
+        ...idea.recipe,
+        parts: [
+          ...idea.recipe.parts,
+          { ...idea.recipe.parts[1], label: "Burlap", material: "Jute burlap 5 cm", quantity: 30, unit: "cm" },
+          { ...idea.recipe.parts[1], label: "Rope", material: "Jute rope 2 mm", quantity: null, unit: "in" },
+        ],
+      },
+    });
+    expect(t).toContain("Bag: 1 × Clear OPP bag 4x6");
+    expect(t).toContain("Burlap: 30 cm of Jute burlap 5 cm");
+    expect(t).toContain("Rope: some in of Jute rope 2 mm");
   });
 
   it("gives the season's dates from the app, and asks each half for its own share", () => {

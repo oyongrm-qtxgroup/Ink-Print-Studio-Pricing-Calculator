@@ -1,6 +1,7 @@
 // Shapes of the rows stored in Supabase (snake_case, as the database returns them).
 import type { ColorMode, Delivery } from "./calc";
 import type { Coverage } from "./ink";
+import type { Unit } from "./units";
 
 /**
  * Kinds of material, as her price list groups them. Paper goes through the
@@ -43,9 +44,16 @@ export interface Material {
   name: string;
   category: Category;
   pack_price: number;
+  /** How much is in the pack, in `unit`: 50 sheets, 100 eyelets, a 2 m roll, a 164 ft roll. */
   pack_size: number;
   /** The sheet size: always set on paper, set on a specialty sheet that goes through the printer, null otherwise. */
   paper_size: string | null;
+  /**
+   * What the pack is counted in: pieces (sheets for paper), or a length, volume or
+   * weight. Missing means pieces (before the units database update, and in drafts).
+   * Sheets that go through the printer are always pieces.
+   */
+  unit?: Unit;
 }
 
 /**
@@ -58,6 +66,8 @@ export interface MaterialToPrice {
   name: string;
   category: Category;
   paper_size: string | null;
+  /** What it will be counted in once priced; missing means pieces. */
+  unit?: Unit;
 }
 
 export type MachineKind = "printer" | "laminator" | "cutter" | "heat_press" | "other";
@@ -126,7 +136,14 @@ export interface Part {
   spoilage: number;
   sides: 1 | 2 | null;
   color_mode: ColorMode | null;
+  /** Component parts: how much goes into one piece, in `unit`. */
   quantity: number | null;
+  /**
+   * Component parts: the unit the quantity is in (25 cm of a ribbon bought by the meter).
+   * Same measure as its material's unit. Null or missing: the material's own unit
+   * (every part saved before units existed, which were all pieces).
+   */
+  unit?: Unit | null;
   /** Printed parts: how much of the sheet is covered in ink. */
   coverage: Coverage | null;
   /** Machine parts: which machine (never a printer). */
@@ -215,6 +232,12 @@ export interface Library {
   materials: Material[];
   /** Materials on her list still waiting for a price (Materials page only). */
   toPrice?: MaterialToPrice[];
+  /**
+   * The database can store a material's unit (the units update is applied). Until
+   * then every material is pieces and the app offers nothing else, so the app and
+   * the database update can go live in either order.
+   */
+  unitsReady?: boolean;
   /** Every machine: printers, laminators, cutting machines and so on. */
   machines: Machine[];
   inks: Ink[];
@@ -266,6 +289,11 @@ export function isSheet(m: Pick<Material, "category" | "paper_size">): boolean {
 /** The sheets a printed part can be printed on. */
 export function sheetsOf(lib: Pick<Library, "materials">): Material[] {
   return lib.materials.filter(isSheet);
+}
+
+/** What a material's pack is counted in; pieces unless it says otherwise. */
+export function unitOf(m: Pick<Material, "unit">): Unit {
+  return m.unit ?? "piece";
 }
 
 /** What a component part can be made of: everything but paper (a specialty sheet can be either). */

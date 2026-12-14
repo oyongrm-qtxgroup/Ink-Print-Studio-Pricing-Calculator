@@ -28,6 +28,7 @@ const part = (p: Partial<IdeaOut["parts"][number]>): IdeaOut["parts"][number] =>
   coverage: "half",
   print_minutes: 1.5,
   quantity: 0,
+  unit: "piece",
   machine: "",
   minutes: 0,
   ...p,
@@ -46,6 +47,51 @@ const idea = (p: Partial<IdeaOut>): IdeaOut => ({
   hands_on_minutes: 2,
   parts: [part({})],
   ...p,
+});
+
+const roll = { name: "Jute burlap 5 cm", kind: "extra" as const, unit: "m" as const };
+const withRoll: ShopNames = { ...names, items: [...names.items, roll] };
+const comp = (p: Partial<IdeaOut["parts"][number]>) =>
+  part({ kind: "component", label: "Burlap", material: "Jute burlap 5 cm", printer: "", pieces_per_sheet: 0, sides: 0, color_mode: null, coverage: null, print_minutes: 0, ...p });
+const one = (n: ShopNames, ...parts: IdeaOut["parts"]) => sanitizeIdeas({ ideas: [idea({ parts: [part({}), ...parts] })] }, n, 6)[0].recipe.parts[1];
+
+describe("amounts in a unit", () => {
+  it("keeps a length in the unit the model gave, for an item she buys by length", () => {
+    expect(one(withRoll, comp({ quantity: 30, unit: "cm" }))).toMatchObject({ material: "Jute burlap 5 cm", quantity: 30, unit: "cm" });
+    expect(one(withRoll, comp({ quantity: 12, unit: "in" }))).toMatchObject({ quantity: 12, unit: "in" });
+  });
+
+  it("asks how much, rather than guess, when the unit does not fit what she buys", () => {
+    // Counted a piece of something sold by length: in cm, amount left for her.
+    expect(one(withRoll, comp({ quantity: 1, unit: "piece" }))).toMatchObject({ quantity: null, unit: "cm" });
+    expect(one(withRoll, comp({ quantity: 5, unit: "ml" }))).toMatchObject({ quantity: null, unit: "cm" });
+    // Measured a bag: one bag.
+    expect(one(withRoll, comp({ label: "Bag", material: "Clear OPP bag 4x6", quantity: 30, unit: "cm" }))).toMatchObject({ quantity: 1, unit: "piece" });
+  });
+
+  it("leaves out a length of 0 instead of making one up", () => {
+    expect(one(withRoll, comp({ quantity: 0, unit: "cm" }))).toMatchObject({ quantity: null, unit: "cm" });
+  });
+
+  it("a new thing used by the cm is bought by the meter, one used by the inch by the foot", () => {
+    const nm = { name: "Satin ribbon 1 cm, red", category: "extra" as const, paper_size: null, pack_hint: "roll of 25 m", where: "craft stores" };
+    expect(one(names, comp({ material: "", new_material: nm, quantity: 25, unit: "cm" }))).toMatchObject({ quantity: 25, unit: "cm", new_material: { name: "Satin ribbon 1 cm, red", unit: "m" } });
+    expect(one(names, comp({ material: "", new_material: nm, quantity: 8, unit: "in" }))).toMatchObject({ unit: "in", new_material: { unit: "ft" } });
+    expect(one(names, comp({ material: "", new_material: { ...nm, name: "Glue" }, quantity: 3, unit: "ml" }))).toMatchObject({ unit: "ml", new_material: { unit: "ml" } });
+    expect(one(names, comp({ material: "", new_material: { ...nm, name: "Eyelets" }, quantity: 2, unit: "piece" }))).toMatchObject({ quantity: 2, unit: "piece", new_material: { unit: "piece" } });
+  });
+
+  it("printed parts are counted in sheets, whatever unit the model wrote", () => {
+    const [i] = sanitizeIdeas({ ideas: [idea({ parts: [part({ material: "", new_material: { name: "Kraft paper A4", category: "paper", paper_size: "A4", pack_hint: "", where: "" }, unit: "m" })] })] }, names, 6);
+    expect(i.recipe.parts[0]).toMatchObject({ quantity: null, new_material: { unit: "piece" } });
+    expect(i.recipe.parts[0].unit).toBeUndefined();
+  });
+
+  it("a reply with no unit is read in pieces, as before units", () => {
+    const old = comp({ label: "Bag", material: "Clear OPP bag 4x6", quantity: 2 }) as Partial<IdeaOut["parts"][number]>;
+    delete old.unit;
+    expect(one(names, old as IdeaOut["parts"][number])).toMatchObject({ quantity: 2, unit: "piece" });
+  });
 });
 
 describe("sanitizeIdeas", () => {
@@ -264,7 +310,7 @@ it("tells the model her shop by name only, with last year's best sellers", () =>
   });
   const s = shopNames(lib, [], [order("2026-11-01", "Ref magnet", 40), order("2025-11-01", "Old thing", 999)], "2026-12-03");
   expect(s.papers).toEqual([{ name: "Cardstock 250gsm A4", size: "A4" }]);
-  expect(s.items).toEqual([{ name: "Ribbon", kind: "extra" }]);
+  expect(s.items).toEqual([{ name: "Ribbon", kind: "extra", unit: "piece" }]);
   expect(s.printers).toEqual(["Epson L3210"]);
   expect(s.machines).toEqual([{ name: "A4 laminator", kind: "laminator" }]);
   expect(s.bestSellers).toEqual([{ name: "Ref magnet", pieces: 40 }]);

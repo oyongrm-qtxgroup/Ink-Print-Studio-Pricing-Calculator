@@ -11,7 +11,8 @@ import { money, peso, rate, shopOverheadPerMinute } from "@/lib/calc";
 import { pricePerMl } from "@/lib/ink";
 import { CATEGORY_ORDER, FILTER_LABEL, libraryGroups, materialsHref, parseFilter, withFilter, type LibraryFilter } from "@/lib/library";
 import { inksOf, machineMonthlyWear, machinesWearPerMonth, materialUnitPrice, printerWear } from "@/lib/recipe";
-import { CATEGORY_LABEL, isSheet, MACHINE_KIND_LABEL, type Machine } from "@/lib/types";
+import { CATEGORY_LABEL, isSheet, MACHINE_KIND_LABEL, unitOf, type Machine, type Material } from "@/lib/types";
+import { isCounted, packLabel, UNIT_INFO } from "@/lib/units";
 
 export default function MaterialsPage() {
   return (
@@ -130,12 +131,13 @@ function Materials() {
                       <span className="nm">{m.name}</span>
                       <small>
                         {isSheet(m) ? `${m.paper_size}, ` : ""}
-                        {money(m.pack_size).replace(/\.00$/, "")} in a pack for {peso(m.pack_price)}
+                        {isCounted(unitOf(m))
+                          ? `${money(m.pack_size).replace(/\.00$/, "")} in a pack`
+                          : packLabel(m.pack_size, unitOf(m))}{" "}
+                        for {peso(m.pack_price)}
                       </small>
                     </div>
-                    <span className="price">
-                      <b>{peso(materialUnitPrice(m))}</b> <small>{isSheet(m) ? "a sheet" : "each"}</small>
-                    </span>
+                    <UnitPrice material={m} />
                   </Link>
                 ))}
                 {waiting.map((m) => (
@@ -248,8 +250,10 @@ function Materials() {
 
         {filter === "all" && (
           <p className="help">
-            Enter the pack price and pack size. The app works out the price per piece. When a price changes here, every saved product
-            recalculates. {total === 0 ? "" : `${total} items in your library.`}
+            {library.materials.some((m) => !isCounted(unitOf(m)))
+              ? "Enter what a pack or roll costs and how much is in it. The app works out the price per piece, meter or ml."
+              : "Enter the pack price and pack size. The app works out the price per piece."}{" "}
+            When a price changes here, every saved product recalculates. {total === 0 ? "" : `${total} items in your library.`}
           </p>
         )}
       </div>
@@ -268,6 +272,23 @@ function Materials() {
       ) : null}
       <Tabs />
     </div>
+  );
+}
+
+/** Price of one sheet, piece, meter or foot. A measured one keeps its small decimals (₱0.995 a meter). */
+function UnitPrice({ material: m }: { material: Material }) {
+  const u = unitOf(m);
+  if (isCounted(u)) {
+    return (
+      <span className="price">
+        <b>{peso(materialUnitPrice(m))}</b> <small>{isSheet(m) ? "a sheet" : "each"}</small>
+      </span>
+    );
+  }
+  return (
+    <span className="price" data-testid="unit-price">
+      <b>₱{rate(materialUnitPrice(m))}</b> <small>{UNIT_INFO[u].per}</small>
+    </span>
   );
 }
 

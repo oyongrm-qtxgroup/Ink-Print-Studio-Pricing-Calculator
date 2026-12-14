@@ -6,6 +6,21 @@ import { DEFAULT_ML_FULL_A4, INK_SETS, inkCostPerSide, inkPricePerMl, isBlackInk
 import { groupOf, SIZE_GROUP_LABEL, SIZE_GROUPS, sizeNote, sizesOf, type SizeGroup } from "@/lib/sizes";
 import { norm } from "@/lib/recipe";
 import {
+  BUY_UNITS,
+  CONTAINER,
+  defaultBuyUnit,
+  measureOf,
+  MEASURE_BY,
+  MEASURE_LABEL,
+  MEASURES,
+  pricePer,
+  smallerUnit,
+  UNIT_INFO,
+  unitSuffix,
+  type Measure,
+  type Unit,
+} from "@/lib/units";
+import {
   CATEGORY_LABEL,
   MACHINE_KIND_LABEL,
   type Category,
@@ -20,6 +35,18 @@ import { useApp } from "./AppProvider";
 import { AmountInput, Chip, ErrorText } from "./ui";
 
 const PACK_SIZES = [1, 10, 25, 50, 100, 250, 500];
+/** Pack sizes one tap away, for what the pack is counted in. */
+const PACK_CHIPS: Partial<Record<Unit, number[]>> = {
+  m: [1, 2, 5, 10, 25, 50, 100, 200],
+  ft: [3, 10, 25, 50, 100, 164],
+  yd: [10, 25, 50, 100],
+  cm: [50, 100, 200, 500],
+  in: [12, 36, 100],
+  ml: [30, 60, 100, 250, 500, 1000],
+  l: [1, 2, 4, 5],
+  g: [10, 50, 100, 250, 500, 1000],
+  kg: [0.5, 1, 2, 5],
+};
 
 type SizeTab = SizeGroup | "other";
 
@@ -145,11 +172,14 @@ export function MaterialForm({
   fixedCategory,
   onSaved,
   submitLabel = "Save material",
+  usedIn = 0,
 }: {
   initial?: Partial<Material>;
   fixedCategory?: Category;
   onSaved: (m: Material) => void;
   submitLabel?: string;
+  /** How many products use it, to say what changing its measure does. */
+  usedIn?: number;
 }) {
   const { sb, library } = useApp();
   const [name, setName] = useState(initial?.name ?? "");
@@ -159,13 +189,31 @@ export function MaterialForm({
   const [printedOn, setPrintedOn] = useState<boolean>(!!initial?.paper_size);
   const [packPrice, setPackPrice] = useState<number | null>(initial?.pack_price ?? null);
   const [packSize, setPackSize] = useState<number | null>(initial?.pack_size ?? null);
+  // What the pack is counted in: pieces, or a length, volume or weight (a 2 m roll, a 164 ft roll).
+  const [unit, setUnit] = useState<Unit>(initial?.unit ?? "piece");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   // Paper always has a sheet size; a specialty sheet has one when it is printed on.
   const hasSize = category === "paper" || (category === "specialty" && printedOn);
-  const unitWord = hasSize ? "sheet" : "piece";
+  // Units are offered once the database can keep them. A sheet is always counted in sheets.
+  const unitsReady = !!library?.unitsReady;
+  const packUnit: Unit = hasSize || !unitsReady ? "piece" : unit;
+  const measure = measureOf(packUnit);
+  const counted = measure === "count";
+  const container = CONTAINER[measure].one;
+  const unitWord = hasSize ? "sheet" : counted ? "piece" : UNIT_INFO[packUnit].one;
+  const startMeasure = measureOf(initial?.unit ?? "piece");
+  const measureChanged = !!initial?.id && usedIn > 0 && measure !== startMeasure;
   const ready = name.trim() && category && packPrice != null && packSize && packSize > 0 && (!hasSize || paperSize?.trim());
+
+  function pickMeasure(m: Measure) {
+    if (m === measure) return;
+    const back = m === startMeasure;
+    setUnit(back && initial?.unit ? initial.unit : defaultBuyUnit(m));
+    // 50 in a pack is not a 50 m roll: the size is asked again, and comes back if she switches back.
+    setPackSize(back ? (initial?.pack_size ?? null) : null);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -182,6 +230,8 @@ export function MaterialForm({
         pack_price: packPrice!,
         pack_size: packSize!,
         paper_size: hasSize ? paperSize!.trim() : null,
+        // Left out until the database keeps units, so saving works before its update.
+        ...(unitsReady ? { unit: packUnit } : {}),
       });
       onSaved(m);
     } catch (err) {
@@ -246,20 +296,73 @@ export function MaterialForm({
           // Specialty sheets also come in card sizes: ATM for PVC.
           <SizeChips key="specialty" label="Sheet size" groups={SIZE_GROUPS.specialty} value={paperSize} onChange={setPaperSize} />
         ))}
-      <AmountInput label="Pack price" prefix="₱" value={packPrice} onChange={setPackPrice} placeholder="0.00" name="pack-price" />
+      {unitsReady && category && !hasSize && (
+        <div className="field" data-testid="counted-in">
+          <span className="label">Bought by</span>
+          <div className="segmented" role="group" aria-label="Bought by">
+            {MEASURES.map((m) => (
+              <button key={m} type="button" aria-pressed={measure === m} onClick={() => pickMeasure(m)}>
+                {MEASURE_LABEL[m]}
+              </button>
+            ))}
+          </div>
+          {!counted && (
+            <div className="chips" role="group" aria-label="Unit">
+              {BUY_UNITS[measure].map((u) => (
+                <Chip key={u} on={packUnit === u} onClick={() => setUnit(u)}>
+                  {UNIT_INFO[u].many}
+                </Chip>
+              ))}
+            </div>
+          )}
+          <span className="help">
+            {counted
+              ? "Counted one by one: eyelets, rings, boxes, cards."
+              : measure === "length"
+                ? "Sold by the roll or the meter: ribbon, jute, tape, Photo Top. Products then use it by the cm or inch."
+                : measure === "volume"
+                  ? "Sold by the bottle: glue, resin, paint. Products then use it by the ml."
+                  : "Sold by weight: glitter, beads, resin. Products then use it by the gram."}
+          </span>
+          {measureChanged && (
+            <span className="help text-warn" data-testid="measure-changed">
+              {usedIn === 1 ? "1 product uses" : `${usedIn} products use`} it {MEASURE_BY[startMeasure]}. Once saved,{" "}
+              {usedIn === 1 ? "it asks" : "each one asks"} how much of it goes into one piece.
+            </span>
+          )}
+        </div>
+      )}
+      <AmountInput
+        label={counted ? "Pack price" : `Price of one ${container}`}
+        prefix="₱"
+        value={packPrice}
+        onChange={setPackPrice}
+        placeholder="0.00"
+        name="pack-price"
+      />
       <div className="field">
         <AmountInput
-          label={hasSize ? "Sheets in the pack" : "Pieces in the pack"}
+          label={
+            hasSize
+              ? "Sheets in the pack"
+              : counted
+                ? "Pieces in the pack"
+                : measure === "length"
+                  ? `Length of one ${container}`
+                  : measure === "volume"
+                    ? `How much is in one ${container}`
+                    : `Weight of one ${container}`
+          }
           value={packSize}
           onChange={setPackSize}
-          suffix={hasSize ? "sheets" : "pieces"}
+          suffix={hasSize ? "sheets" : unitSuffix(packUnit)}
           decimals={3}
           name="pack-size"
         />
         <div className="chips">
-          {PACK_SIZES.map((s) => (
+          {(counted ? PACK_SIZES : PACK_CHIPS[packUnit] ?? []).map((s) => (
             <Chip key={s} on={packSize === s} onClick={() => setPackSize(s)}>
-              {s}
+              {counted ? s : `${s} ${UNIT_INFO[packUnit].short}`}
             </Chip>
           ))}
         </div>
@@ -269,9 +372,14 @@ export function MaterialForm({
           {peso(unitPrice(packPrice, packSize))} per {unitWord}
           {unitPrice(packPrice, packSize) !== Math.round(unitPrice(packPrice, packSize) * 100) / 100 &&
             ` (exactly ₱${rate(unitPrice(packPrice, packSize))})`}
+          {!counted && smallerUnit(packUnit) && ` · ₱${rate(pricePer(packPrice, packSize, packUnit, smallerUnit(packUnit)!))} per ${UNIT_INFO[smallerUnit(packUnit)!].short}`}
         </p>
       ) : (
-        <p className="help">Enter the pack price and pack size. The app works out the price per {unitWord}.</p>
+        <p className="help">
+          {counted
+            ? `Enter the pack price and pack size. The app works out the price per ${unitWord}.`
+            : `Enter what one ${container} costs and how much is in it. The app works out the price per ${unitWord}.`}
+        </p>
       )}
       <ErrorText>{error}</ErrorText>
       <button className="btn" type="submit" disabled={!ready || busy}>

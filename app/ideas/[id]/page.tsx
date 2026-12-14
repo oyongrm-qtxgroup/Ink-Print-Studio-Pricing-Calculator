@@ -17,6 +17,7 @@ import { putDraft } from "@/lib/draft";
 import {
   askPlan,
   costIdea,
+  ideaAmount,
   ideaToProduct,
   makeTime,
   minutesLabel,
@@ -31,10 +32,11 @@ import {
   type PriceOption,
 } from "@/lib/ideas";
 import { isNotReady, loadFamily, loadIdea, loadSeasonChanges, setIdeaStatus } from "@/lib/ideas-data";
-import { newKey, norm } from "@/lib/recipe";
+import { newKey, norm, orderUse } from "@/lib/recipe";
 import { localToday } from "@/lib/sales";
 import { applyChanges, occurrence, type SeasonChange } from "@/lib/seasons";
-import type { Category, Library, Material } from "@/lib/types";
+import { unitOf, type Category, type Library, type Material } from "@/lib/types";
+import { formatQty, isCounted, measureOf, packsLabel } from "@/lib/units";
 
 export default function IdeaPage() {
   const { id } = useParams<{ id: string }>();
@@ -148,6 +150,8 @@ function IdeaView() {
   const orderPieces = pieces ?? idea.ask?.pieces ?? idea.order_size;
   const one = makeTime(idea, 1, false);
   const order = makeTime(idea, orderPieces);
+  // What the order takes of what she buys by the roll or bottle: 50 tags at 25 cm each are 12.5 m, 7 rolls of 2 m.
+  const uses = orderUse(orderPieces, c.product, library).filter((u) => !isCounted(u.unit));
   const list = shoppingList(idea, library);
   // A version goes back to the idea it came from; that idea goes back to its list.
   const back = idea.variant_of
@@ -303,6 +307,13 @@ function IdeaView() {
                 </div>
               )}
               <TimeBar time={order} />
+              {uses.map((u) => (
+                <div key={u.materialId} className="r muted" data-testid="order-use" style={{ fontSize: 14 }}>
+                  <span>
+                    {u.name}: {formatQty(u.amount, u.unit)} · {packsLabel(u.packs, u.packSize, u.unit)}
+                  </span>
+                </div>
+              ))}
             </section>
           </div>
         </div>
@@ -502,7 +513,7 @@ function IdeaView() {
             </p>
           )}
           <MaterialForm
-            initial={{ name: adding.name, category: adding.category as Category, paper_size: adding.paper_size }}
+            initial={{ name: adding.name, category: adding.category as Category, paper_size: adding.paper_size, ...(adding.unit ? { unit: adding.unit } : {}) }}
             onSaved={(m) => void materialAdded(m, adding)}
             submitLabel="Save to my materials"
           />
@@ -666,7 +677,7 @@ function RecipeRow({ part, have }: { part: IdeaPart; have: boolean }) {
   const detail =
     part.kind === "printed"
       ? [part.pieces_per_sheet > 1 ? `${part.pieces_per_sheet} to a sheet` : `${part.sheets ?? 1} ${part.sheets === 1 ? "sheet" : "sheets"} each`, part.color_mode === "bw" ? "black" : "color", part.sides === 2 ? "both sides" : "one side"].join(" · ")
-      : `${part.quantity ?? 1} each`;
+      : componentDetail(part, mat);
   return (
     <li>
       <Tile kind={category} icon={CATEGORY_ICON[category] ?? "extra"} small />
@@ -679,6 +690,16 @@ function RecipeRow({ part, have }: { part: IdeaPart; have: boolean }) {
       <span className={`tagline ${have ? "have" : "buy"}`}>{have ? "Have" : "Buy"}</span>
     </li>
   );
+}
+
+/** "1 each" for things counted, "30 cm each" for a length, and what to fill in when the idea left it out. */
+function componentDetail(part: IdeaPart, mat: Material | undefined): string {
+  const { unit, quantity } = ideaAmount(part, mat);
+  // Before units, or a new thing: in the material's own unit, or pieces.
+  const u = unit ?? (mat ? unitOf(mat) : (part.new_material?.unit ?? "piece"));
+  if (isCounted(u)) return `${quantity ?? 1} each`;
+  if (quantity == null) return `${measureOf(u) === "length" ? "length" : "amount"} to fill in`;
+  return `${formatQty(quantity, u)} each`;
 }
 
 function Caption({ text }: { text: string }) {

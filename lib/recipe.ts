@@ -17,7 +17,8 @@ import {
   type PriceResult,
 } from "./calc";
 import { COVERAGE_LABEL, DEFAULT_ML_FULL_A4, inkCostPerSide, inkPricePerMl, sheetAreaInA4 } from "./ink";
-import { printersOf, type Ink, type InkRate, type Library, type Machine, type Material, type Part, type Product } from "./types";
+import { printersOf, unitOf, type Category, type Ink, type InkRate, type Library, type Machine, type Material, type Part, type Product } from "./types";
+import { convert, isCounted, isUnit, packsFor, pricePer, sameMeasure, UNIT_INFO, useUnitFor, type Unit } from "./units";
 
 export type Missing =
   | { type: "hour_value" }
@@ -27,6 +28,8 @@ export type Missing =
   | { type: "part_sides"; part: number }
   | { type: "part_color"; part: number }
   | { type: "part_quantity"; part: number }
+  /** A component whose unit no longer fits its material (the material is now bought by another measure). */
+  | { type: "part_unit"; part: number }
   | { type: "part_coverage"; part: number }
   /** A printed part with no printer chosen. */
   | { type: "part_printer"; part: number }
@@ -45,8 +48,60 @@ export type Missing =
 
 export const norm = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
 
+/** Price of one of what the pack is counted in: a sheet, a piece, a meter, a foot. */
 export function materialUnitPrice(m: Pick<Material, "pack_price" | "pack_size">): number {
   return unitPrice(Number(m.pack_price), Number(m.pack_size));
+}
+
+/**
+ * The unit a component part's quantity is in: its own, or its material's when it
+ * has none (parts saved before units). Null when it no longer fits the material,
+ * so the product asks again instead of reading 1 piece as 1 meter.
+ */
+export function partUnitOf(part: Pick<Part, "unit">, material: Pick<Material, "unit">): Unit | null {
+  const buy = unitOf(material);
+  const use = isUnit(part.unit) ? part.unit : buy;
+  return sameMeasure(use, buy) ? use : null;
+}
+
+/** Price of one of the part's unit of a material: ₱0.29 a cm of a ₱58, 2 m roll. */
+export function partUnitPrice(material: Pick<Material, "pack_price" | "pack_size" | "unit">, use: Unit): number {
+  return pricePer(Number(material.pack_price), Number(material.pack_size), unitOf(material), use);
+}
+
+/**
+ * A component part using this material: 1 of a material counted in pieces, or,
+ * for one measured by length, volume or weight, an amount still to be typed, in
+ * the unit a product measures it in (cm for a roll bought by the meter). Never a
+ * made-up length.
+ */
+export function newComponentPart(material: Pick<Material, "id" | "name" | "unit">): Part {
+  const use = useUnitFor(unitOf(material));
+  return { ...newPart("component", material.name), material_id: material.id, unit: use, quantity: isCounted(use) ? 1 : null };
+}
+
+/**
+ * A component part with its material picked (from the AI's suggestions or by
+ * her). The amount and unit stay when they fit the material; otherwise the
+ * unit follows the material and the amount is asked again, so 1 piece of
+ * something is never read as 1 meter of a roll.
+ */
+export function pickComponentMaterial(part: Part, material: Pick<Material, "id" | "name" | "unit">): Part {
+  const buy = unitOf(material);
+  const picked = { ...part, material_id: material.id, label: material.name };
+  if (isUnit(part.unit) && sameMeasure(part.unit, buy)) {
+    return { ...picked, ai_fields: part.ai_fields.filter((f) => f !== "material_id") };
+  }
+  // A part with no unit counted pieces; it keeps its count when the material is in pieces too.
+  if (isCounted(buy) && (part.unit == null || isCounted(part.unit))) {
+    return { ...picked, unit: "piece", quantity: part.quantity ?? 1, ai_fields: part.ai_fields.filter((f) => f !== "material_id") };
+  }
+  return {
+    ...picked,
+    unit: useUnitFor(buy),
+    quantity: isCounted(buy) ? 1 : null,
+    ai_fields: part.ai_fields.filter((f) => f !== "material_id" && f !== "quantity"),
+  };
 }
 
 /** Wear per printed side, for a printer whose wear is set per side; 0 otherwise. */
@@ -292,13 +347,17 @@ function resolve(raw: Product, lib: Library): { input: CostInput | null; missing
       }
     } else {
       if (part.quantity == null) missing.push({ type: "part_quantity", part: i });
-      if (material && part.quantity != null) {
+      // The amount is in the part's unit (25 cm), priced from what the pack is counted in (a 2 m roll).
+      const use = material ? partUnitOf(part, material) : null;
+      if (material && use === null) missing.push({ type: "part_unit", part: i });
+      if (material && use !== null && part.quantity != null) {
         parts.push({
           kind: "component",
           label: part.label,
           quantity: Number(part.quantity),
-          unitPrice: materialUnitPrice(material),
+          unitPrice: partUnitPrice(material, use),
           category: material.category,
+          ...(isCounted(use) ? {} : { unit: UNIT_INFO[use].short }),
         });
       }
     }
@@ -335,6 +394,43 @@ function resolve(raw: Product, lib: Library): { input: CostInput | null; missing
     },
     missing,
   };
+}
+
+/** What an order takes of one material bought by the pack, added up over the product's parts. */
+export interface OrderUse {
+  materialId: string;
+  name: string;
+  category: Category;
+  /** For the whole order, in the unit the material is bought in: 12.5 (m). */
+  amount: number;
+  unit: Unit;
+  /** How much is in one pack, in the same unit: 2 (m). */
+  packSize: number;
+  /** Whole packs that amount takes: 7 rolls of 2 m. */
+  packs: number;
+}
+
+/**
+ * How much of each component material an order of this many pieces uses:
+ * 50 tags with 25 cm of a 2 m jute roll each use 12.5 m, 7 rolls. Parts whose
+ * amount or unit is still to be answered are left out. Printed sheets are
+ * counted by orderSheets.
+ */
+export function orderUse(pieces: number, product: Pick<Product, "parts">, lib: Pick<Library, "materials">): OrderUse[] {
+  if (!(pieces > 0)) return [];
+  const byId = new Map(lib.materials.map((m) => [m.id, m]));
+  const out = new Map<string, OrderUse>();
+  for (const part of product.parts) {
+    if (part.kind !== "component" || part.quantity == null) continue;
+    const m = part.material_id ? byId.get(part.material_id) : undefined;
+    const use = m ? partUnitOf(part, m) : null;
+    if (!m || use === null) continue;
+    const buy = unitOf(m);
+    const row = out.get(m.id) ?? { materialId: m.id, name: m.name, category: m.category, amount: 0, unit: buy, packSize: Number(m.pack_size), packs: 0 };
+    row.amount += convert(Number(part.quantity) * pieces, use, buy);
+    out.set(m.id, row);
+  }
+  return [...out.values()].map((r) => ({ ...r, packs: packsFor(r.amount, r.packSize) }));
 }
 
 export interface Costed {

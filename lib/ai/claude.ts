@@ -4,7 +4,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { SIZES } from "../sizes";
-import { CATEGORY_LABEL, ITEM_CATEGORIES, PRODUCT_KINDS } from "../types";
+import { PRODUCT_KINDS } from "../types";
+import { itemsText } from "./items-text";
 import { ModelDraft, type DraftUsage, type LibraryNames } from "./schema";
 
 export const DEFAULT_MODEL = "claude-sonnet-5-5";
@@ -24,14 +25,14 @@ Rules:
 - A printed part is anything printed on paper or card: cover, inside pages, a sticker sheet, a card, an insert, a printed envelope. Give sheets per finished piece, printed sides per sheet (1 or 2), color_mode ("color" or "bw"), and coverage: "light" for mostly text or line art, "half" when about half the sheet is pictures or color, "full" for a photo or solid color edge to edge. Judge coverage from a typical sheet of that part.
 - Not every page is photographed. For calendars, planners and booklets assume the usual count (for example 12 monthly pages) and use confidence "medium" for such a guess.
 - Paper weight and finish cannot be seen. If several library papers could fit a part, list them and use "medium" or "low". Use "high" only when one library item clearly fits.
-- A component part is anything bought ready-made and used per piece: binding (wire-o, staples, rings, spiral), hanger, backing board, ribbon, sleeve, bag, plain envelope. Give quantity per finished piece.
+- A component part is anything bought ready-made and used per piece: binding (wire-o, staples, rings, spiral), hanger, backing board, ribbon, sleeve, bag, plain envelope. Give quantity per finished piece, counted in unit: "piece" for things counted (rings, bags, envelopes); for an item listed as sold by length, volume or weight, a unit of that kind, e.g. 30 cm of ribbon is quantity 30, unit "cm". Printed parts: unit "piece".
 - Give each part its own row when it uses a different material. Do not list ink, labor or the printer as parts.
 - product_type: one of ${PRODUCT_KINDS.filter((k) => k !== "Other").join(", ")}; if none fits, a short name of your own.
 - size_options: the finished size, best first, at most 2. Use these names when one fits: ${SIZES.map((s) => s.name).join(", ")} (Letter is short bond 8.5 x 11 in, Long is long bond 8.5 x 13 in, 2R to 12R are photo sizes, 1x1, 2x2 and Passport are ID photos, ATM is the bank and ID card size). Otherwise write it as width x height with its unit, like "4x4 in" or "10x15 cm". Use size_confidence "high" only when the size is clear.
 - template_match: if this is clearly the same product as one of her saved templates, give that template's exact name; otherwise null.
 - product_name: short and plain, like "Wall calendar A3". Labels: short, like "Cover", "Inside pages", "Wire-o binding".`;
 
-function libraryText(names: LibraryNames): string {
+export function libraryText(names: LibraryNames): string {
   // Each line holds a name and nothing else, so there is no extra text for the
   // model to copy into a name. Size and kind are given by the headings.
   const group = <T,>(list: T[], key: (x: T) => string) => {
@@ -44,8 +45,7 @@ function libraryText(names: LibraryNames): string {
   const paperGroups = [...group(names.papers, (p) => p.size ?? "Other size").entries()]
     .map(([size, list]) => `${size} papers:\n${lines(list.map((p) => p.name))}`)
     .join("\n\n");
-  const itemGroups = ITEM_CATEGORIES.map((k) => `${CATEGORY_LABEL[k]}:\n${lines(names.items.filter((i) => i.kind === k).map((i) => i.name))}`)
-    .join("\n\n");
+  const itemGroups = itemsText(names.items);
   const templates = lines(names.templates.map((t) => t.name));
 
   return `Her price library. candidate_items must be copied exactly from the names below, one name per item, without the heading.
