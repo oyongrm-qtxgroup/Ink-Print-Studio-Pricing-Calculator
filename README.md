@@ -27,7 +27,8 @@ installed too (Edge or Chrome: the install icon in the address bar).
 
 **The main button floats.** On a phone or tablet each screen's main action is
 a round-cornered button at the bottom right, just above the tabs, always in the
-same place: **New product** on Products, **Ask for ideas** on Ideas, **Log an
+same place: **New product** on Products (on All it asks which: **New product**
+or **New bundle**; on Bundles it makes a bundle), **Ask for ideas** on Ideas, **Log an
 order** on Sales and Orders and on a product's own page, **Make it a product**
 on an idea. It is there as soon as a screen opens, slides away while you scroll
 down the list, and comes back as soon as you scroll up a little or reach the
@@ -132,10 +133,35 @@ the whole sheet. The selling price stays per piece. An order is printed by the
 sheet: 30 tags at 4 to a sheet take 8 sheets, and the paper for the 2 spaces
 left blank on the last sheet comes off the order's profit.
 
+**Bundles.** Some products are sold together at one price: her candle price
+list has "Standard: 20 regular candles and 1 big main candle, ₱1,150, save ₱55".
+A bundle is a list of her products, each with how many, and a bundle price. The
+Products tab has three pills, **All**, **Products** and **Bundles**; tap **New
+bundle**, name it, pick each product from the dropdown with how many go in, and
+type the bundle price. As she types it shows the pieces in one bundle, what the
+products come to **Bought separately** (20 × ₱46 + ₱285 = ₱1,205), what it
+**Saves the customer** (₱55), what it costs her and the profit per bundle. The
+savings are never typed: they come from each product's own selling price, so
+they are right again as soon as a product's price changes. A bundle that saves
+nothing (Ninong & Ninang, 20 candles for ₱920) just shows no saving; one priced
+above its products says so. A product with no selling price yet leaves the
+savings waiting, and one that still needs answers leaves the profit waiting;
+the bundle says which. Only products go in a bundle (an add-on like a wax
+catcher set is a product of its own, with its own price, which can also be sold
+alone). **Duplicate** starts the next bundle from this one (Premium is Standard
+plus the wax catcher set). A product's page lists the bundles it is in, and a
+product that is in a bundle cannot be deleted: the page names the bundles to take
+it out of first. Deleting a bundle leaves the orders that sold it as they were.
+
 **Sales and orders.** Log each order with **Log an order** (on the **Sales**
 and **Orders** tabs, and on a product's own page, where it starts with that product): pick products
 from the dropdown, and type how many pieces of each and the price per piece (it
-starts at the product's price; change it for a discount or a bulk deal). The
+starts at the product's price; change it for a discount or a bulk deal). Bundles
+are in the same dropdown, under their own heading: a bundle line asks how many
+**Bundles** and the **Price per bundle**, and counts the pieces inside it, so a
+Complete bundle of 24 candles makes the design free by her rule and adds 24 to
+pieces sold. Each bundle is its own row in **Most popular** ("1 bundle, 24 pieces
+inside"); the candles inside it do not add to those products' own rows. The
 date starts at today and the customer's name is optional. The **Sales** tab shows
 sales by month for the last 12 months, the best months, and, for this month, the
 last 12 months or all time: sales, what of them has been collected and what is
@@ -260,6 +286,12 @@ logged order = Σ pieces × price per piece + design fee
 design fee   = the fee in Settings when the order has fewer pieces (all its products added up)
                than Settings says, else none; she can switch it on or off and change it on
                any order. All of it is profit
+bundle      = for each product in it: quantity × the product's cost for one piece (rounded line by line)
+bundle profit     = bundle price − bundle cost
+bought separately = Σ quantity × the product's selling price
+saves             = bought separately − bundle price      (her Standard: 1,205 − 1,150 = ₱55)
+bundle line in an order = bundles × price per bundle; pieces = bundles × pieces in one bundle
+                  (the pieces and the cost are kept with the line on the day it is logged)
 order use   = for each material bought by length, volume or weight:
               pieces × amount in one piece, in its pack unit, and whole packs (rounded up)
               (50 tags × 25 cm = 12.5 m: 7 rolls of 2 m)
@@ -374,6 +406,7 @@ npx playwright test e2e/materials.spec.ts   # material kinds and prices to add, 
 npx playwright test e2e/design-fee.spec.ts  # design fees on orders, Sales and Settings, database faked
 npx playwright test e2e/fab-sizes.spec.ts   # the floating main button and every size, database faked
 npx playwright test e2e/units.spec.ts       # rolls, bottles and weights, before and after the database update, database faked
+npx playwright test e2e/bundles.spec.ts     # bundles: making one, ordering it, Sales, before the database update, database faked
 ```
 
 `e2e/ideas.spec.ts` fakes Supabase and the AI routes in the browser, on a
@@ -435,6 +468,25 @@ or paste it into the SQL editor; running it twice changes nothing.
 `supabase/tests/material_units.sql` checks it on a local database (it rolls
 everything back): `psql "<local db url>" -v ON_ERROR_STOP=1 -f supabase/tests/material_units.sql`.
 The units themselves are in `lib/units.ts`.
+
+Bundles come from `20261217090000_bundles.sql`: `bundles` (name and bundle
+price) and `bundle_items` (each product with how many), both with row level
+security, and `save_bundle`, which saves a bundle and its items in one
+transaction. What a bundle saves is not stored. A product in a bundle cannot be
+deleted (the foreign key is NO ACTION, so deleting the whole account, which takes
+the products and bundles together, still works). Order lines get `bundle_id` (the
+bundle sold; `product_id` is then empty, and a deleted bundle leaves its sales
+under its name) and `bundle_pieces` (the pieces in one bundle on the day it was
+logged, set on every bundle line and only there). Its `save_order` stores both;
+an app still cached on a phone, which sends neither, keeps them on the lines it
+sends back. Until the update is applied the app offers no bundles (it cannot read
+the `bundles` table) and reads order lines with `order_items(*)`, so the two can go
+live in either order. Apply it with
+`node scripts/sb-query.mjs supabase/migrations/20261217090000_bundles.sql --record 20261217090000 bundles`
+or paste it into the SQL editor; running it twice changes nothing.
+`supabase/tests/bundles.sql` checks it on a local database and rolls everything
+back: `psql "<local db url>" -v ON_ERROR_STOP=1 -f supabase/tests/bundles.sql`.
+The sums are in `lib/bundles.ts`; a bundle's place in sales is in `lib/sales.ts`.
 
 Material kinds and materials waiting for a price come from
 `20261204010000_material_kinds.sql`: it widens the kinds and lets pack price and

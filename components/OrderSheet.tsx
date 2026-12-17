@@ -1,11 +1,12 @@
 "use client";
 import { useId, useState } from "react";
+import { bundlePieces, costBundle } from "@/lib/bundles";
 import { peso, round2, sumMoney } from "@/lib/calc";
 import { deleteOrder, saveOrder } from "@/lib/data";
 import { designFeeDue, designRule, type DesignRule } from "@/lib/design";
 import { costProduct, newKey } from "@/lib/recipe";
-import { lineCost, lineRevenue, localToday } from "@/lib/sales";
-import type { Order, Product } from "@/lib/types";
+import { lineCost, linePieces, lineRevenue, localToday } from "@/lib/sales";
+import type { Bundle, Order, Product } from "@/lib/types";
 import { useApp } from "./AppProvider";
 import { AmountInput, Chip, ErrorText, Sheet } from "./ui";
 
@@ -18,7 +19,7 @@ type Payment = "none" | "partly" | "paid";
  */
 type DesignChoice = "auto" | "on" | "off";
 
-/** A product line while the order is being entered: the price may still be blank. */
+/** A product or bundle line while the order is being entered: the price may still be blank. */
 interface Line {
   key: string;
   product_id: string | null;
@@ -27,12 +28,21 @@ interface Line {
   unit_price: number | null;
   /** Kept from when the line was first logged; null means work it out on save. */
   unit_cost: number | null;
+  /** A bundle line: its bundle (null once deleted). */
+  bundle_id: string | null;
+  /** A bundle line: the pieces in one bundle, kept from when it was first logged. Null on a product line. */
+  bundle_pieces: number | null;
 }
+
+/** Dropdown values: a product's id, or a bundle's after this prefix. */
+const BUNDLE = "bundle:";
 
 /**
  * Log a new order, or change or delete one already logged. Products are added
  * from a dropdown, one line each, with how many pieces and the price per piece
- * (it starts at the product's selling price and can be changed). A design fee
+ * (it starts at the product's selling price and can be changed). A bundle is
+ * added the same way, as one line: how many bundles and the price of one; its
+ * cost is its products' costs, and it counts the pieces inside it. A design fee
  * is once for the whole order: a new order gets it by her rule (fewer pieces
  * than Settings says), and she can switch it on or off or change it. An order
  * can be design only, with no products.
@@ -40,15 +50,18 @@ interface Line {
 export function OrderSheet({
   order,
   startWith,
+  startWithBundle,
   onClose,
 }: {
   /** An order to change; leave out to log a new one. */
   order?: Order;
   /** A product to start a new order with. */
   startWith?: Product;
+  /** A bundle to start a new order with. */
+  startWithBundle?: Bundle;
   onClose: () => void;
 }) {
-  const { sb, library, products, reload } = useApp();
+  const { sb, library, products, bundles, reload } = useApp();
   const ids = useId();
   const [date, setDate] = useState(order?.ordered_on ?? localToday());
   const [customer, setCustomer] = useState(order?.customer ?? "");
@@ -57,7 +70,13 @@ export function OrderSheet({
   /** Paid so far, when partly paid: the down payment, plus anything paid since. */
   const [paidSoFar, setPaidSoFar] = useState<number | null>(order?.down_payment ?? null);
   const [lines, setLines] = useState<Line[]>(() =>
-    order ? order.items.map((i) => ({ ...i })) : startWith ? [lineFor(startWith)] : [],
+    order
+      ? order.items.map((i) => ({ ...i, bundle_id: i.bundle_id ?? null, bundle_pieces: i.bundle_pieces ?? null }))
+      : startWith
+        ? [lineFor(startWith)]
+        : startWithBundle
+          ? [lineForBundle(startWithBundle)]
+          : [],
   );
   const rule = designRule(library?.settings);
   // An order saved before design fees keeps none unless she adds one.
@@ -69,17 +88,29 @@ export function OrderSheet({
   const all = [...(products ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   const available = all.filter((p) => !lines.some((l) => l.product_id === p.id));
   const byId = new Map(all.map((p) => [p.id, p]));
+  const allBundles = bundles ?? [];
+  const availableBundles = allBundles.filter((b) => !lines.some((l) => l.bundle_id === b.id));
+  const bundleById = new Map(allBundles.map((b) => [b.id, b]));
 
-  /** What one piece costs: the cost saved with the line, else today's cost from the recipe. */
+  /**
+   * What one piece (or one bundle) costs: the cost saved with the line, else today's
+   * cost from the recipe, or from the bundle's products' recipes.
+   */
   const costOf = (l: Line): number | null => {
     if (l.unit_cost != null) return l.unit_cost;
+    if (!library) return null;
+    if (l.bundle_pieces != null) {
+      const b = l.bundle_id ? bundleById.get(l.bundle_id) : undefined;
+      return b ? costBundle(b, all, library).cost : null;
+    }
     const p = l.product_id ? byId.get(l.product_id) : undefined;
-    return p && library ? (costProduct(p, library).cost?.totalCost ?? null) : null;
+    return p ? (costProduct(p, library).cost?.totalCost ?? null) : null;
   };
 
   // The database knows design fees (Settings has the rule's columns, even when empty).
   const designReady = library?.settings?.design_fee !== undefined;
-  const pieces = lines.reduce((a, l) => a + (l.quantity ?? 0), 0);
+  // A bundle counts the pieces inside it, for her design fee rule as for sales.
+  const pieces = lines.reduce((a, l) => a + linePieces({ quantity: l.quantity ?? 0, bundle_pieces: l.bundle_pieces }), 0);
   // By her rule only once there is a product in it; a design-only order is her tap.
   const designOn = designReady && (designChoice === "on" || (designChoice === "auto" && lines.length > 0 && designFeeDue(pieces, rule)));
   const design = designOn && designFee != null && designFee > 0 ? round2(designFee) : 0;
@@ -95,6 +126,7 @@ export function OrderSheet({
     design,
   ]);
   const uncosted = filled.length - costed.length;
+  const uncostedBundle = filled.some((l) => l.bundle_pieces != null && costOf(l) == null);
   const linesOk = lines.every((l) => (l.quantity ?? 0) >= 1 && l.unit_price != null);
   const designOk = !designOn || design > 0;
   // Something to sell: at least one product, or a design fee.
@@ -126,6 +158,8 @@ export function OrderSheet({
           quantity: l.quantity!,
           unit_price: l.unit_price!,
           unit_cost: costOf(l),
+          bundle_id: l.bundle_id,
+          bundle_pieces: l.bundle_pieces,
         })),
       });
       await reload();
@@ -181,10 +215,14 @@ export function OrderSheet({
       <section className="stack" aria-label="Products in this order" style={{ gap: 12 }}>
         {lines.map((l) => {
           const lineTotal = l.quantity && l.unit_price != null ? lineRevenue({ quantity: l.quantity, unit_price: l.unit_price }) : null;
+          const isBundle = l.bundle_pieces != null;
           return (
             <div key={l.key} className="order-line" data-testid="order-line" role="group" aria-label={l.product_name}>
               <div className="row" style={{ justifyContent: "space-between" }}>
-                <b>{l.product_name}</b>
+                <b>
+                  {l.product_name}
+                  {isBundle && <span className="tag">Bundle</span>}
+                </b>
                 <button
                   type="button"
                   className="link-btn"
@@ -197,14 +235,14 @@ export function OrderSheet({
               </div>
               <div className="order-fields">
                 <AmountInput
-                  label="Pieces"
+                  label={isBundle ? "Bundles" : "Pieces"}
                   integer
                   value={l.quantity}
                   onChange={(v) => set(l.key, { quantity: v })}
                   name={`pieces-${l.key}`}
                 />
                 <AmountInput
-                  label="Price per piece"
+                  label={isBundle ? "Price per bundle" : "Price per piece"}
                   prefix="₱"
                   value={l.unit_price}
                   onChange={(v) => set(l.key, { unit_price: v })}
@@ -213,7 +251,13 @@ export function OrderSheet({
               </div>
               <div className="row" style={{ justifyContent: "space-between" }}>
                 <span className="help">
-                  {l.unit_price == null ? "Type the price she paid for one piece" : (l.quantity ?? 0) < 1 ? "Type how many pieces" : "Line total"}
+                  {l.unit_price == null
+                    ? `Type the price she paid for one ${isBundle ? "bundle" : "piece"}`
+                    : (l.quantity ?? 0) < 1
+                      ? `Type how many ${isBundle ? "bundles" : "pieces"}`
+                      : isBundle
+                        ? `Line total, ${linePieces({ quantity: l.quantity!, bundle_pieces: l.bundle_pieces })} pieces`
+                        : "Line total"}
                 </span>
                 <b className="num">{lineTotal != null ? peso(lineTotal) : "–"}</b>
               </div>
@@ -224,26 +268,62 @@ export function OrderSheet({
         <div className="field">
           <label className="label" htmlFor={`${ids}-add`}>
             {lines.length === 0 ? "Add a product" : "Add another product"}
+            {allBundles.length > 0 ? " or bundle" : ""}
           </label>
           <div className="input">
             <select
               id={`${ids}-add`}
               value=""
-              disabled={available.length === 0}
+              disabled={available.length === 0 && availableBundles.length === 0}
               onChange={(e) => {
-                const p = byId.get(e.target.value);
-                if (p) setLines((ls) => [...ls, lineFor(p)]);
+                const v = e.target.value;
+                const b = v.startsWith(BUNDLE) ? bundleById.get(v.slice(BUNDLE.length)) : undefined;
+                const p = byId.get(v);
+                if (b) setLines((ls) => [...ls, lineForBundle(b)]);
+                else if (p) setLines((ls) => [...ls, lineFor(p)]);
               }}
             >
               <option value="">
-                {all.length === 0 ? "No products yet" : available.length === 0 ? "Every product is in this order" : "Choose a product…"}
+                {all.length === 0 && allBundles.length === 0
+                  ? "No products yet"
+                  : available.length === 0 && availableBundles.length === 0
+                    ? allBundles.length > 0
+                      ? "Everything is in this order"
+                      : "Every product is in this order"
+                    : allBundles.length > 0
+                      ? "Choose a product or bundle…"
+                      : "Choose a product…"}
               </option>
-              {available.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                  {p.selling_price != null ? ` (${peso(Number(p.selling_price))})` : ""}
-                </option>
-              ))}
+              {allBundles.length > 0 ? (
+                <>
+                  {available.length > 0 && (
+                    <optgroup label="Products">
+                      {available.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                          {p.selling_price != null ? ` (${peso(Number(p.selling_price))})` : ""}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {availableBundles.length > 0 && (
+                    <optgroup label="Bundles">
+                      {availableBundles.map((b) => (
+                        <option key={b.id} value={`${BUNDLE}${b.id}`}>
+                          {b.name} ({peso(b.selling_price)})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </>
+              ) : (
+                available.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                    {p.selling_price != null ? ` (${peso(Number(p.selling_price))})` : ""}
+                  </option>
+                ))
+              )}
             </select>
           </div>
         </div>
@@ -312,8 +392,8 @@ export function OrderSheet({
           </div>
           {uncosted > 0 && (
             <span className="help">
-              {uncosted === 1 ? "One product" : `${uncosted} products`} can&apos;t be costed yet (answers still needed), so
-              profit leaves {uncosted === 1 ? "it" : "them"} out.
+              {uncosted === 1 ? (uncostedBundle ? "One item" : "One product") : `${uncosted} ${uncostedBundle ? "items" : "products"}`} can&apos;t be
+              costed yet (answers still needed), so profit leaves {uncosted === 1 ? "it" : "them"} out.
             </span>
           )}
         </div>
@@ -382,5 +462,21 @@ function lineFor(p: Product): Line {
     quantity: 1,
     unit_price: p.selling_price != null ? Number(p.selling_price) : null,
     unit_cost: null,
+    bundle_id: null,
+    bundle_pieces: null,
+  };
+}
+
+/** One bundle at its price; the pieces inside it are kept with the line. */
+function lineForBundle(b: Bundle): Line {
+  return {
+    key: newKey(),
+    product_id: null,
+    product_name: b.name,
+    quantity: 1,
+    unit_price: b.selling_price,
+    unit_cost: null,
+    bundle_id: b.id,
+    bundle_pieces: Math.max(1, bundlePieces(b)),
   };
 }

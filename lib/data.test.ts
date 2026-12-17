@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitMaterials, unitsReadyIn, type MaterialRow } from "./data";
+import { isMissingTable, splitMaterials, toBundle, unitsReadyIn, type MaterialRow } from "./data";
 import { isSheet, itemsOf, sheetsOf, type Material } from "./types";
 
 const row = (over: Partial<MaterialRow>): MaterialRow => ({
@@ -107,5 +107,41 @@ describe("what a material is counted in", () => {
       row({ id: "magnet", category: "specialty", paper_size: "A4", unit: "m" }),
     ]);
     expect(priced.map((m) => m.unit)).toEqual(["piece", "piece", "piece", "piece"]);
+  });
+});
+
+describe("bundles as the database returns them", () => {
+  it("items come in their saved order, with numbers read from the database's strings", () => {
+    const b = toBundle({
+      id: "std",
+      name: "Standard",
+      selling_price: "1150.00",
+      updated_at: "2026-12-17T00:00:00Z",
+      bundle_items: [
+        { id: "i2", position: 1, product_id: "big", quantity: 1 },
+        { id: "i1", position: 0, product_id: "regular", quantity: "20" },
+      ],
+    });
+    expect(b).toEqual({
+      id: "std",
+      name: "Standard",
+      selling_price: 1150,
+      updated_at: "2026-12-17T00:00:00Z",
+      items: [
+        { key: "i1", product_id: "regular", quantity: 20 },
+        { key: "i2", product_id: "big", quantity: 1 },
+      ],
+    });
+  });
+
+  it("a bundle with no items embedded reads as empty", () => {
+    expect(toBundle({ id: "x", name: "x", selling_price: 1, bundle_items: null }).items).toEqual([]);
+  });
+
+  it("a missing bundles table means the database update is not applied yet; other errors do not", () => {
+    expect(isMissingTable({ code: "PGRST205" })).toBe(true);
+    expect(isMissingTable({ code: "42P01" })).toBe(true);
+    expect(isMissingTable({ code: "42501" })).toBe(false);
+    expect(isMissingTable(null)).toBe(false);
   });
 });

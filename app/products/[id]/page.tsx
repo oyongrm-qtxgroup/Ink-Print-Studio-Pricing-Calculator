@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useReady } from "@/components/AppProvider";
@@ -6,6 +7,7 @@ import { Breakdown } from "@/components/Breakdown";
 import { Fab } from "@/components/Fab";
 import { OrderSheet } from "@/components/OrderSheet";
 import { ErrorText, Screen, TopBar, Tabs } from "@/components/ui";
+import { bundlesWith, inBundlesMessage } from "@/lib/bundles";
 import type { Delivery } from "@/lib/calc";
 import { deleteProduct, signedPhotoUrls, updateProductFields } from "@/lib/data";
 import { putDraft } from "@/lib/draft";
@@ -22,7 +24,7 @@ export default function ProductPage() {
 
 function ProductView() {
   const { id } = useParams<{ id: string }>();
-  const { sb, library, products, reload } = useReady();
+  const { sb, library, products, bundles, reload } = useReady();
   const router = useRouter();
   const saved = products.find((p) => p.id === id);
   const [local, setLocal] = useState(saved);
@@ -49,6 +51,8 @@ function ProductView() {
   }
   const product = local;
   const { cost } = costProduct(product, library);
+  // Bundles it is in: listed here, and it cannot be deleted until it is taken out of them.
+  const inBundles = bundlesWith(product.id, bundles ?? []);
 
   function persist(fields: Parameters<typeof updateProductFields>[2]) {
     setLocal((p) => (p ? { ...p, ...fields } : p));
@@ -103,6 +107,18 @@ function ProductView() {
           />
           <span>Template: new photos that match this product load its recipe</span>
         </label>
+        {inBundles.length > 0 && (
+          <p className="help" data-testid="in-bundles">
+            In {inBundles.length === 1 ? "the bundle" : `${inBundles.length} bundles:`}{" "}
+            {inBundles.map((b, i) => (
+              <span key={b.id}>
+                {i > 0 ? (i === inBundles.length - 1 ? " and " : ", ") : ""}
+                <Link href={`/bundles/${b.id}`}>{b.name}</Link>
+              </span>
+            ))}
+            . A change to its price changes what {inBundles.length === 1 ? "that bundle saves" : "those bundles save"}.
+          </p>
+        )}
         <ErrorText>{error}</ErrorText>
         <div className="btn-row">
           <button
@@ -133,6 +149,11 @@ function ProductView() {
           type="button"
           style={{ color: "var(--bad)" }}
           onClick={async () => {
+            const blocked = inBundlesMessage(product.name, inBundles);
+            if (blocked) {
+              setError(blocked);
+              return;
+            }
             if (!window.confirm(`Delete ${product.name}? This cannot be undone.`)) return;
             try {
               await deleteProduct(sb, product);

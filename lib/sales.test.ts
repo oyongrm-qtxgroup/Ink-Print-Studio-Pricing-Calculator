@@ -8,7 +8,9 @@ import {
   dayLabel,
   inPeriod,
   itemsSummary,
+  isBundleLine,
   lineCost,
+  linePieces,
   lineRevenue,
   localToday,
   monthLabel,
@@ -369,5 +371,76 @@ describe("design fees", () => {
   it("says so in the order's summary", () => {
     expect(itemsSummary(small)).toBe("Sticker sheet A4 × 5 + design");
     expect(itemsSummary(layoutOnly)).toBe("Design only");
+  });
+});
+
+describe("bundles", () => {
+  // A bundle line: how many bundles, the price and cost of one, and the pieces inside one.
+  const bundleLine = (bundle_id: string | null, name: string, quantity: number, price: number, cost: number | null, pieces: number): OrderItem => ({
+    ...item(null, name, quantity, price, cost),
+    bundle_id,
+    bundle_pieces: pieces,
+  });
+  const standard = bundleLine("std", "Standard", 2, 1150, 535, 21);
+  const withBundles: Order[] = [
+    {
+      id: "b1",
+      ordered_on: "2026-12-01",
+      customer: "Ana",
+      paid: true,
+      down_payment: null,
+      design_fee: null,
+      items: [standard, item("reg", "Regular candle", 5, 46, 20)],
+    },
+    // A bundle since deleted: kept under its name, still counted as bundles
+    { id: "b2", ordered_on: "2026-11-20", customer: null, paid: true, down_payment: null, design_fee: null, items: [bundleLine(null, "Complete", 1, 1550, null, 24)] },
+  ];
+
+  it("a bundle line counts the pieces inside it; a product line counts its own", () => {
+    expect(isBundleLine(standard)).toBe(true);
+    expect(isBundleLine(item("reg", "Regular candle", 5, 46, 20))).toBe(false);
+    expect(linePieces(standard)).toBe(42);
+    expect(linePieces(item("reg", "Regular candle", 5, 46, 20))).toBe(5);
+    // Its money is per bundle, like a product's per piece
+    expect(lineRevenue(standard)).toBe(2300);
+    expect(lineCost(standard)).toBe(1070);
+  });
+
+  it("totals count what is inside a bundle as pieces sold, and leave an uncosted bundle's pieces out of profit", () => {
+    const t = summarize(withBundles);
+    expect(t.pieces).toBe(42 + 5 + 24);
+    expect(t.revenue).toBe(2300 + 230 + 1550);
+    expect(t.profit).toBe(2300 - 1070 + 230 - 100);
+    expect(t.uncostedPieces).toBe(24);
+  });
+
+  it("each bundle is its own row in the most popular list, counted in bundles and pieces", () => {
+    const p = productSales(withBundles);
+    expect(p.map((x) => [x.name, x.bundle, x.sold, x.pieces, x.revenue])).toEqual([
+      ["Standard", true, 2, 42, 2300],
+      ["Complete", true, 1, 24, 1550],
+      ["Regular candle", false, 5, 5, 230],
+    ]);
+    expect(p[0].bundleId).toBe("std");
+    expect(p[0].productId).toBeNull();
+    // A deleted bundle keeps its row by name
+    expect(p[1].bundleId).toBeNull();
+    expect(p[1].key).toBe("bundle-name:complete");
+    expect(p[0].share).toBeCloseTo(42 / 71, 10);
+  });
+
+  it("a deleted bundle and a deleted product of the same name stay apart", () => {
+    const same: Order[] = [
+      { id: "c", ordered_on: "2026-12-01", customer: null, paid: true, down_payment: null, design_fee: null, items: [bundleLine(null, "Set", 1, 100, 50, 3), item(null, "Set", 1, 40, 20)] },
+    ];
+    expect(productSales(same).map((x) => [x.name, x.bundle, x.pieces])).toEqual([
+      ["Set", true, 3],
+      ["Set", false, 1],
+    ]);
+  });
+
+  it("orders from before bundles are unchanged", () => {
+    expect(summarize(orders).pieces).toBe(80);
+    expect(productSales(orders).every((x) => !x.bundle && x.sold === x.pieces && x.bundleId === null)).toBe(true);
   });
 });

@@ -7,6 +7,7 @@ import {
   isSheet,
   SHEET_CATEGORIES,
   type AiField,
+  type Bundle,
   type Ink,
   type InkRate,
   type Library,
@@ -233,7 +234,10 @@ export async function updateProductFields(
 }
 
 export async function deleteProduct(sb: SupabaseClient, p: Product): Promise<void> {
-  check(await sb.from("products").delete().eq("id", p.id));
+  const res = await sb.from("products").delete().eq("id", p.id);
+  // Only a bundle holds on to a product (bundle_items): the screen checks first, the database is the backstop.
+  if (res.error?.code === "23503") throw new Error(`${p.name.trim() || "This product"} is in a bundle. Take it out of the bundle first.`);
+  check(res);
   if (p.photos.length) await sb.storage.from(PHOTO_BUCKET).remove(p.photos);
 }
 
@@ -349,6 +353,10 @@ interface OrderItemRow {
   quantity: number;
   unit_price: number;
   unit_cost: number | null;
+  /** Missing until the bundles migration is applied. */
+  bundle_id?: string | null;
+  /** Missing until the bundles migration is applied. */
+  bundle_pieces?: number | string | null;
 }
 
 interface OrderRow {
@@ -365,7 +373,8 @@ interface OrderRow {
   order_items: OrderItemRow[];
 }
 
-const ORDER_SELECT = "*, order_items(id, position, product_id, product_name, quantity, unit_price, unit_cost)";
+// Every item column: bundle_id and bundle_pieces are there only once the bundles update is applied.
+const ORDER_SELECT = "*, order_items(*)";
 
 export async function loadOrders(sb: SupabaseClient): Promise<Order[]> {
   const rows = check(
@@ -388,6 +397,8 @@ export async function loadOrders(sb: SupabaseClient): Promise<Order[]> {
         quantity: Number(i.quantity),
         unit_price: Number(i.unit_price),
         unit_cost: n(i.unit_cost),
+        bundle_id: i.bundle_id ?? null,
+        bundle_pieces: n(i.bundle_pieces),
       })),
   }));
 }
@@ -409,6 +420,11 @@ export async function saveOrder(sb: SupabaseClient, o: Order): Promise<void> {
           quantity: i.quantity,
           unit_price: i.unit_price,
           unit_cost: i.unit_cost,
+          // Always sent, null on a product line: a save without them (an app from
+          // before bundles) keeps the bundle a line had. The database before the
+          // bundles update ignores them.
+          bundle_id: i.bundle_pieces != null ? (i.bundle_id ?? null) : null,
+          bundle_pieces: i.bundle_pieces ?? null,
         })),
       },
     }),
@@ -417,4 +433,62 @@ export async function saveOrder(sb: SupabaseClient, o: Order): Promise<void> {
 
 export async function deleteOrder(sb: SupabaseClient, id: string): Promise<void> {
   check(await sb.from("orders").delete().eq("id", id));
+}
+
+// ---------------------------------------------------------------------------
+// Bundles
+// ---------------------------------------------------------------------------
+
+interface BundleRow {
+  id: string;
+  name: string;
+  selling_price: number | string;
+  updated_at?: string;
+  bundle_items: { id: string; position: number; product_id: string; quantity: number | string }[] | null;
+}
+
+/** The database has no bundles table yet (the bundles update is not applied). */
+export function isMissingTable(e: { code?: string } | null | undefined): boolean {
+  return e?.code === "PGRST205" || e?.code === "42P01";
+}
+
+export function toBundle(r: BundleRow): Bundle {
+  return {
+    id: r.id,
+    name: r.name,
+    selling_price: Number(r.selling_price),
+    updated_at: r.updated_at,
+    items: [...(r.bundle_items ?? [])]
+      .sort((a, b) => a.position - b.position)
+      .map((i) => ({ key: i.id, product_id: i.product_id, quantity: Number(i.quantity) })),
+  };
+}
+
+/**
+ * Every bundle, by name, or null when the database cannot store bundles yet: the
+ * app then offers none, so the app and the database update can go live in either order.
+ */
+export async function loadBundles(sb: SupabaseClient): Promise<Bundle[] | null> {
+  const res = await sb.from("bundles").select("*, bundle_items(*)").order("name");
+  if (isMissingTable(res.error)) return null;
+  return (check(res) as unknown as BundleRow[]).map(toBundle);
+}
+
+/** Saves the bundle and all its products in one transaction. */
+export async function saveBundle(sb: SupabaseClient, b: Bundle): Promise<void> {
+  check(
+    await sb.rpc("save_bundle", {
+      b: {
+        id: b.id,
+        name: b.name.trim(),
+        selling_price: b.selling_price,
+        items: b.items.map((i) => ({ product_id: i.product_id, quantity: i.quantity })),
+      },
+    }),
+  );
+}
+
+/** Orders that sold it keep their lines, under its name. */
+export async function deleteBundle(sb: SupabaseClient, id: string): Promise<void> {
+  check(await sb.from("bundles").delete().eq("id", id));
 }

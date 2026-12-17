@@ -200,6 +200,39 @@ export interface OrderItem {
   unit_price: number;
   /** What one piece cost on the day it was logged; null when it could not be worked out yet. */
   unit_cost: number | null;
+  /**
+   * A line that sold a bundle (product_id is then null): the bundle, or null once
+   * it has been deleted (its sales stay under product_name). Null or missing on a
+   * product line, and before the bundles database update.
+   */
+  bundle_id?: string | null;
+  /**
+   * On a bundle line, and only there: the pieces in one bundle on the day it was
+   * logged (20 regular candles + 1 big main candle = 21). quantity is then how many
+   * bundles, unit_price and unit_cost are for one bundle.
+   */
+  bundle_pieces?: number | null;
+}
+
+/** One product in a bundle, with how many of it. */
+export interface BundleItem {
+  /** Client-side key for React lists; not stored. */
+  key: string;
+  product_id: string;
+  quantity: number;
+}
+
+/**
+ * Several of her products sold together at one price: "Standard: 20 regular
+ * candles and 1 big main candle, ₱1,150". What it saves is never stored: it is
+ * the products' own prices added up, less the bundle price (lib/bundles.ts).
+ */
+export interface Bundle {
+  id: string;
+  name: string;
+  selling_price: number;
+  items: BundleItem[];
+  updated_at?: string;
 }
 
 /** A sale: one or more products, on a day, optionally for a named customer. */

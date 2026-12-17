@@ -23,8 +23,9 @@ export function shopNames(lib: Library, products: Product[], orders: Order[], to
     printers: printersOf(lib).map((m) => m.name),
     machines: otherMachinesOf(lib).map((m) => ({ name: m.name, kind: m.kind })),
     products: products.slice(0, 60).map((p) => ({ name: p.name, type: p.product_type, size: p.size })),
+    // Products only: a bundle's name ("Complete") tells the model nothing it can make.
     bestSellers: sales
-      .filter((s) => s.pieces > 0)
+      .filter((s) => s.pieces > 0 && !s.bundle)
       .slice(0, 8)
       .map((s) => ({ name: s.name, pieces: s.pieces })),
   };
