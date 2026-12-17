@@ -209,15 +209,19 @@ function Sales() {
               ) : (
                 <ol className="popular" data-testid="popular">
                   {popular.map((p) => (
-                    <li key={p.key}>
+                    <li key={p.key} data-testid={p.bundle ? "popular-bundle" : undefined}>
                       <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
-                        <b>{p.name}</b>
-                        <span className="num">{plural(p.pieces, "piece", "pieces")}</span>
+                        <b>
+                          {p.name}
+                          {p.bundle && <span className="tag">Bundle</span>}
+                        </b>
+                        <span className="num">{p.bundle ? plural(p.sold, "bundle", "bundles") : plural(p.pieces, "piece", "pieces")}</span>
                       </div>
                       <span className="meter" aria-hidden="true">
                         <i style={{ width: `${topPieces > 0 ? (p.pieces / topPieces) * 100 : 0}%` }} />
                       </span>
                       <small>
+                        {p.bundle ? `${plural(p.pieces, "piece", "pieces")} inside, ` : ""}
                         {peso(p.revenue)} in sales, {percent(p.share)} of pieces sold
                       </small>
                     </li>

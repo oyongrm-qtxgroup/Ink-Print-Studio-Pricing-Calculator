@@ -210,6 +210,15 @@ const PATHS = {
       <path d="M9 8h6M9 12h6" />
     </>
   ),
+  // A bundle: three boxes stacked, sold as one.
+  bundle: (
+    <>
+      <rect x="2.5" y="12.5" width="9" height="8" rx="1.5" />
+      <rect x="12.5" y="12.5" width="9" height="8" rx="1.5" />
+      <rect x="7.5" y="3.5" width="9" height="8" rx="1.5" />
+      <path d="M12 3.5v3M7 12.5v3M17 12.5v3" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof PATHS;

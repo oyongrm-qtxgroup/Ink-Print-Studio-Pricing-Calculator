@@ -7,6 +7,9 @@
 // left out of profit (and counted, so the screen can say so). An order's design
 // fee counts in its sales and, all of it, in its profit (her design time is not
 // a cost); it is not a product, so it adds no pieces and is in no product's sales.
+// A bundle line counts the pieces inside it (2 bundles of 21 candles are 42
+// pieces), from the count saved with the line, and is its own row in the most
+// popular list.
 import { round2, sumMoney } from "./calc";
 import type { Order, OrderItem } from "./types";
 
@@ -73,6 +76,16 @@ export function monthLabel(key: string, long = false): string {
 
 export function lineRevenue(i: Pick<OrderItem, "quantity" | "unit_price">): number {
   return round2(i.quantity * i.unit_price);
+}
+
+/** A line that sold a bundle (even one deleted since): it knows the pieces inside one. */
+export function isBundleLine(i: Pick<OrderItem, "bundle_pieces">): boolean {
+  return i.bundle_pieces != null;
+}
+
+/** The pieces a line sold: how many, times the pieces inside one bundle on a bundle line. */
+export function linePieces(i: Pick<OrderItem, "quantity" | "bundle_pieces">): number {
+  return i.quantity * (i.bundle_pieces ?? 1);
 }
 
 /** Cost of a line, or null when the piece's cost was not known when it was logged. */
@@ -148,8 +161,8 @@ export function summarize(orders: Order[]): Totals {
       const r = lineRevenue(i);
       const c = lineCost(i);
       revenue.push(r);
-      pieces += i.quantity;
-      if (c === null) uncostedPieces += i.quantity;
+      pieces += linePieces(i);
+      if (c === null) uncostedPieces += linePieces(i);
       else {
         costedRevenue.push(r);
         cost.push(c);
@@ -220,11 +233,18 @@ export function bestMonths(orders: Order[], limit = 3): MonthPoint[] {
 }
 
 export interface ProductSales {
-  /** The product's id, or its name for a product since deleted. */
+  /** The product's or bundle's id, or its name for one since deleted. */
   key: string;
   productId: string | null;
+  /** A bundle's row: its id, or null once deleted. */
+  bundleId: string | null;
+  /** A row of bundle sales rather than a product's. */
+  bundle: boolean;
   name: string;
+  /** Pieces sold, a bundle's counted inside it. */
   pieces: number;
+  /** How many were sold: pieces for a product, bundles for a bundle. */
+  sold: number;
   revenue: number;
   profit: number;
   /** How many orders it appears in. */
@@ -233,13 +253,31 @@ export interface ProductSales {
   share: number;
 }
 
-/** Sales per product, most pieces first (then most revenue, then name). */
+/** Which row of the most popular list a line counts in: its product, its bundle, or its name once deleted. */
+function salesKey(i: OrderItem): string {
+  const name = i.product_name.trim().toLowerCase();
+  if (isBundleLine(i)) return i.bundle_id ? `bundle:${i.bundle_id}` : `bundle-name:${name}`;
+  return i.product_id ?? `name:${name}`;
+}
+
+/** Sales per product and per bundle, most pieces first (then most revenue, then name). */
 export function productSales(orders: Order[]): ProductSales[] {
-  const by = new Map<string, { productId: string | null; name: string; latest: string; items: OrderItem[]; orderIds: Set<string> }>();
+  const by = new Map<
+    string,
+    { productId: string | null; bundleId: string | null; bundle: boolean; name: string; latest: string; items: OrderItem[]; orderIds: Set<string> }
+  >();
   for (const o of orders) {
     for (const i of o.items) {
-      const key = i.product_id ?? `name:${i.product_name.trim().toLowerCase()}`;
-      const g = by.get(key) ?? { productId: i.product_id, name: i.product_name, latest: "", items: [], orderIds: new Set<string>() };
+      const key = salesKey(i);
+      const g = by.get(key) ?? {
+        productId: isBundleLine(i) ? null : i.product_id,
+        bundleId: isBundleLine(i) ? (i.bundle_id ?? null) : null,
+        bundle: isBundleLine(i),
+        name: i.product_name,
+        latest: "",
+        items: [],
+        orderIds: new Set<string>(),
+      };
       // The name it was last sold under.
       if (o.ordered_on >= g.latest) {
         g.latest = o.ordered_on;
@@ -250,15 +288,18 @@ export function productSales(orders: Order[]): ProductSales[] {
       by.set(key, g);
     }
   }
-  const totalPieces = [...by.values()].reduce((a, g) => a + g.items.reduce((b, i) => b + i.quantity, 0), 0);
+  const totalPieces = [...by.values()].reduce((a, g) => a + g.items.reduce((b, i) => b + linePieces(i), 0), 0);
   return [...by.entries()]
     .map(([key, g]) => {
       const t = summarize([{ id: key, ordered_on: g.latest, customer: null, paid: true, down_payment: null, design_fee: null, items: g.items }]);
       return {
         key,
         productId: g.productId,
+        bundleId: g.bundleId,
+        bundle: g.bundle,
         name: g.name,
         pieces: t.pieces,
+        sold: g.items.reduce((a, i) => a + i.quantity, 0),
         revenue: t.revenue,
         profit: t.profit,
         orders: g.orderIds.size,

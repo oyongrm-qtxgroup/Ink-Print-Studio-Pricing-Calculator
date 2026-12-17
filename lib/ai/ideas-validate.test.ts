@@ -308,7 +308,12 @@ it("tells the model her shop by name only, with last year's best sellers", () =>
     design_fee: null,
     items: [{ key: "k", product_id: null, product_name: name, quantity, unit_price: 10, unit_cost: 5 }],
   });
-  const s = shopNames(lib, [], [order("2026-11-01", "Ref magnet", 40), order("2025-11-01", "Old thing", 999)], "2026-12-03");
+  // A bundle is not something the model can make: it is left out of the best sellers.
+  const bundleOrder: Order = {
+    ...order("2026-11-02", "Complete", 3),
+    items: [{ key: "b", product_id: null, product_name: "Complete", quantity: 3, unit_price: 1550, unit_cost: 700, bundle_id: "comp", bundle_pieces: 24 }],
+  };
+  const s = shopNames(lib, [], [order("2026-11-01", "Ref magnet", 40), order("2025-11-01", "Old thing", 999), bundleOrder], "2026-12-03");
   expect(s.papers).toEqual([{ name: "Cardstock 250gsm A4", size: "A4" }]);
   expect(s.items).toEqual([{ name: "Ribbon", kind: "extra", unit: "piece" }]);
   expect(s.printers).toEqual(["Epson L3210"]);
