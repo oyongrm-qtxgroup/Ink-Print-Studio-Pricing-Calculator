@@ -1,6 +1,7 @@
 // Step 1 of the editor (photos, name, kind, size) and the "Continue" lines on New product.
 import { expect, test, type Page } from "@playwright/test";
 import { calendarParts, calendarShop, draftPart, openApp, openDraft, savedProduct, USER_ID } from "./fake";
+import { goStep } from "./steps";
 
 const lines = (page: Page) => page.getByTestId("continue-line");
 const nameBox = (page: Page) => page.getByRole("textbox", { name: "Product name" });
@@ -57,9 +58,42 @@ test("the AI's size guesses come first, with every other size below", async ({ c
   // Choosing a kind closes its sheet, and the AI's mark goes
   await page.getByTestId("kind-line").click();
   const kind = page.getByRole("dialog", { name: "Kind of product" });
-  await kind.getByRole("button", { name: "Other", exact: true }).click();
+  await kind.getByRole("button", { name: "Calendar", exact: true }).click();
   await expect(kind).toHaveCount(0);
   await expect(page.getByTestId("kind-line")).not.toContainText("AI");
+});
+
+test("Other asks what kind it is, and keeps her own words", async ({ context, page }) => {
+  const fake = await openApp(context, page, calendarShop());
+  await openDraft(page, { product: { name: "Gift tag", size: "A4", minutes_per_piece: 5, selling_price: 350, parts: calendarParts().map(draftPart) } });
+  const line = page.getByTestId("kind-line");
+  const sheet = page.getByRole("dialog", { name: "Kind of product" });
+  const own = sheet.getByRole("textbox", { name: "What kind is it?" });
+  await line.click();
+  await expect(own).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Other", exact: true }).click();
+  await expect(own).toBeFocused();
+  // On the way to a longer name it can be one of the kinds above: the box stays.
+  await own.fill("Planner");
+  await expect(own).toHaveValue("Planner");
+  await own.fill("Planner tag ");
+  await sheet.getByRole("button", { name: "Done" }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(line).toContainText("Planner tag");
+
+  // Opened again: her words are there to change. Left empty, it is just Other.
+  await line.click();
+  await expect(sheet.getByRole("button", { name: "Other", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(own).toHaveValue("Planner tag");
+  await own.fill("");
+  await expect(line).toContainText("Other");
+  await own.fill("Gift tag");
+  await sheet.getByRole("button", { name: "Done" }).click();
+
+  await goStep(page, "Price");
+  await page.getByTestId("editor-main").click();
+  await expect(page).toHaveURL(/\/products\//);
+  expect(fake.db.products[0].product_type).toBe("Gift tag");
 });
 
 test("an unfinished product is on New product after closing the app, and opens where she left it", async ({ context, page }) => {

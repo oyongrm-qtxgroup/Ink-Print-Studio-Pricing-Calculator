@@ -34,7 +34,6 @@ export function ProductStep({
   const { meta } = draft;
   // The AI was not sure of the size: its guesses come first, until one is picked.
   const guesses = meta.source === "ai" && !p.size && meta.sizeOptions?.length ? meta.sizeOptions : undefined;
-  const kinds = p.product_type && !PRODUCT_KINDS.includes(p.product_type) ? [...PRODUCT_KINDS, p.product_type] : PRODUCT_KINDS;
   const close = () => setOpen(null);
 
   return (
@@ -91,23 +90,13 @@ export function ProductStep({
       {open === null && toast}
 
       {open === "kind" && (
-        <Sheet title="Kind of product" onClose={close} toast={toast}>
-          <div className="chips">
-            {kinds.map((t) => (
-              <Chip
-                key={t}
-                on={p.product_type === t}
-                ai={p.ai_fields.includes("product_type")}
-                onClick={() => {
-                  update((x) => ({ ...x, product_type: t, ai_fields: without(x.ai_fields, "product_type") }));
-                  close();
-                }}
-              >
-                {t}
-              </Chip>
-            ))}
-          </div>
-        </Sheet>
+        <KindSheet
+          value={p.product_type}
+          ai={p.ai_fields.includes("product_type")}
+          onChange={(t) => update((x) => ({ ...x, product_type: t, ai_fields: without(x.ai_fields, "product_type") }))}
+          onClose={close}
+          toast={toast}
+        />
       )}
 
       {open === "size" && (
@@ -134,6 +123,79 @@ export function ProductStep({
         </Sheet>
       )}
     </>
+  );
+}
+
+/** One tap on a kind picks it and closes; Other asks for her own words. */
+function KindSheet({
+  value,
+  ai,
+  onChange,
+  onClose,
+  toast,
+}: {
+  value: string | null;
+  ai: boolean;
+  onChange: (kind: string) => void;
+  onClose: () => void;
+  toast: React.ReactNode;
+}) {
+  /** Her own words, null while it is one of the kinds. Kept here, as what she types can match a kind on the way. */
+  const [own, setOwn] = useState(() => (value === "Other" ? "" : value && !PRODUCT_KINDS.includes(value) ? value : null));
+  const type = (words: string) => {
+    setOwn(words);
+    onChange(words.trim() || "Other");
+  };
+  return (
+    <Sheet
+      title="Kind of product"
+      onClose={onClose}
+      toast={toast}
+      footer={
+        own !== null && (
+          <button type="button" className="btn" onClick={onClose}>
+            Done
+          </button>
+        )
+      }
+    >
+      <div className="chips">
+        {PRODUCT_KINDS.map((t) => (
+          <Chip
+            key={t}
+            on={t === "Other" ? own !== null : own === null && value === t}
+            ai={ai}
+            onClick={() => {
+              if (t === "Other") return type(own ?? "");
+              onChange(t);
+              onClose();
+            }}
+          >
+            {t}
+          </Chip>
+        ))}
+      </div>
+      {own !== null && (
+        <div className="field">
+          <label className="label" htmlFor="product-kind">
+            What kind is it?
+          </label>
+          <div className={`input${ai ? " ai" : ""}`}>
+            <input
+              id="product-kind"
+              name="product-kind"
+              placeholder="e.g. Gift tag"
+              value={own}
+              maxLength={60}
+              autoComplete="off"
+              enterKeyHint="done"
+              autoFocus={!own}
+              onChange={(e) => type(e.target.value)}
+            />
+          </div>
+        </div>
+      )}
+    </Sheet>
   );
 }
 
