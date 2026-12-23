@@ -1,0 +1,29 @@
+.picked-group { display: flex; flex-direction: column; gap: 6px; }
+.picked-group h3 { font-family: var(--body); }
+.picked-group.ask h3 { color: var(--warn); }
+.picked-group ul { list-style: none; margin: 0; padding: 0; }
+.picked-group li { border-bottom: 1px solid var(--line); }
+.picked-group li:last-child { border-bottom: 0; }
+.picked-group b, .part-line b { font-weight: 600; overflow-wrap: anywhere; }
+.picked-group small, .part-line small { display: block; color: var(--ink-2); font-size: 14px; overflow-wrap: anywhere; }
+.part-question.part-question { color: var(--warn); font-weight: 600; }
+.ai-mark {
+  padding: 0 5px; border: 1px solid var(--magenta); border-radius: 5px; background: var(--magenta-tint); color: var(--magenta);
+  font-size: 11px; font-style: normal; font-weight: 700; letter-spacing: 0.04em;
+}
+.picked-row { display: flex; align-items: center; gap: 4px; }
+.picked-lost { display: flex; flex-direction: column; gap: 10px; padding: 10px 0; }
+.picked-bin {
+  flex: none; width: 44px; height: 44px; margin-right: -8px; border: 0; background: none; color: var(--bad);
+  display: flex; align-items: center; justify-content: center;
+}
+/* One part of the product, in the picked list and where one paper is used for several parts. */
+.part-line {
+  flex: 1; min-width: 0; width: 100%; min-height: 56px; padding: 8px 0; border: 0; background: none; text-align: left;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.part-line > span:first-child { min-width: 0; }
+.part-line .num { flex: none; }
+.picked-total { flex: 1; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; min-height: 28px; }
+.picked-total b { font-size: 19px; font-weight: 700; }
+@media (hover: hover) { .part-line:hover b { color: var(--cyan); } }

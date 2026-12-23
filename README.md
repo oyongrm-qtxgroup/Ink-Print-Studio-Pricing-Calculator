@@ -343,6 +343,20 @@ their tests.
 | `IDEAS_EFFORT` | Vercel, optional | Ideas and guides: `low`, `medium` (default) or `high` |
 | `IDEAS_DRAW_EFFORT` | Vercel, optional | Pictures: `low` (default), `medium` or `high` |
 
+## Adding and editing a product
+
+One editor (`app/edit/[id]`) with three steps, opened in any order from the tabs
+on top: **Product** (photos, name, kind, size), **Materials** (every paper, item
+and machine as a list to tap, with search and pills) and **Price** (her time,
+suggested prices, and what is still to answer). A paper, a length or a machine
+opens a short form over the list; something counted is added with one tap.
+
+A new product is kept on the phone until it is saved (`lib/draft.ts`,
+`localStorage`), so it survives the app closing: **New product** shows a
+"Continue" line for each one. Changes to a saved product are not kept: leaving
+asks first. Pieces in an order, delivery and the template tick are on the
+product's own page.
+
 ## Photos to draft
 
 Up to six photos are resized in the browser (1280 px long side, JPEG), stored in
@@ -407,7 +421,14 @@ npx playwright test e2e/design-fee.spec.ts  # design fees on orders, Sales and S
 npx playwright test e2e/fab-sizes.spec.ts   # the floating main button and every size, database faked
 npx playwright test e2e/units.spec.ts       # rolls, bottles and weights, before and after the database update, database faked
 npx playwright test e2e/bundles.spec.ts     # bundles: making one, ordering it, Sales, before the database update, database faked
+npx playwright test editor- photos sheet    # the product editor, its photos and its sheets, database faked
 ```
+
+`E2E_CHANNEL=msedge` (or `chrome`) runs any of them in the browser already on the
+computer when Playwright's own is not installed. The editor's tests share
+`e2e/fake.ts` (a faked database with a small shop and a full one) and
+`e2e/steps.ts` (picking papers and items); `editor-stress.spec.ts` checks every
+step and sheet with over 90 materials, on a phone and on a laptop.
 
 `e2e/ideas.spec.ts` fakes Supabase and the AI routes in the browser, on a
 fixed date, so it never reaches a real project or spends anything. Run it on
@@ -420,7 +441,7 @@ project nobody uses yet, then remove the test account and its photos with
 any other account.
 
 The suite also compares five screens (Products, Materials, Machines, a
-breakdown, a recipe) against screenshots in `e2e/app.spec.ts-snapshots/`, so a
+breakdown, the materials step) against screenshots in `e2e/app.spec.ts-snapshots/`, so a
 change that alters the look shows up as a failed test with a diff. They are
 recorded on Linux and skipped elsewhere. After an intended change of look, run
 `npx playwright test --update-snapshots` on a fresh database, check the new

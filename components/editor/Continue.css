@@ -1,0 +1,6 @@
+.continue { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.continue li { display: flex; align-items: stretch; border: 1.5px solid var(--line-strong); border-radius: 12px; background: var(--surface); }
+.continue a { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 52px; padding: 8px 4px 8px 14px; color: var(--ink); text-decoration: none; }
+.continue a span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.continue a small { flex: none; color: var(--ink-2); font-size: 14px; }
+.continue button { flex: none; display: flex; align-items: center; justify-content: center; width: 48px; padding: 0; border: 0; background: none; color: var(--ink-2); }

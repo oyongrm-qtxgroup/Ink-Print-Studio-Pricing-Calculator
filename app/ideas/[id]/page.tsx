@@ -169,7 +169,7 @@ function IdeaView() {
     putDraft({
       product,
       meta: { source: "ai", notice: `From your idea “${idea!.title}”. The AI filled in the recipe: check each answer, then save.` },
-      step: "parts",
+      step: "product",
     });
     void setIdeaStatus(sb, idea!.id, idea!.status === "made" ? "made" : "kept");
     router.push(`/edit/${product.id}`);

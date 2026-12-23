@@ -204,6 +204,8 @@ a.link-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .item.tiled.top-align { align-items: start; }
 .item:last-child { border-bottom: 0; }
 .item > div { min-width: 0; }
+.item:disabled { opacity: 0.45; cursor: not-allowed; }
+.edit-rows .icon { color: var(--ink-2); transform: rotate(180deg); }
 .item .nm { font-weight: 600; display: block; overflow-wrap: anywhere; }
 .item small { color: var(--ink-2); font-size: 14px; display: block; font-variant-numeric: tabular-nums; }
 .item .num { font-size: 15px; white-space: nowrap; }
@@ -309,7 +311,7 @@ a.link-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip {
   border: 1.5px solid var(--line-strong); border-radius: 999px; background: var(--surface);
-  min-height: 44px; padding: 0 16px; font-size: 15.5px; display: inline-flex; align-items: center; gap: 8px;
+  min-height: 44px; min-width: 44px; padding: 0 16px; font-size: 15.5px; display: inline-flex; align-items: center; gap: 8px;
   color: var(--ink); text-align: left;
 }
 .chip[aria-pressed="true"], .chip.on { border: 2px solid var(--cyan); padding: 0 15.5px; background: var(--cyan-tint); font-weight: 600; }
@@ -347,10 +349,6 @@ a.link-btn { display: inline-flex; align-items: center; text-decoration: none; }
 }
 .ask > .label { color: var(--warn); }
 .part { border-top: 1px solid var(--line); padding-top: 16px; display: flex; flex-direction: column; gap: 14px; }
-.part-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.part-head .label, .part-head .part-title {
-  color: var(--ink); font-family: var(--display); font-size: 20px; font-weight: 700; letter-spacing: -0.01em;
-}
 .ai-legend { font-size: 14px; color: var(--ink-2); display: flex; gap: 14px; flex-wrap: wrap; }
 .ai-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .ai-legend i { width: 18px; height: 12px; border: 1.5px solid; border-radius: 4px; display: inline-block; }
@@ -364,10 +362,6 @@ a.link-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .notice.warn { background: var(--warn-tint); color: var(--ink); }
 .notice.good { background: var(--good-tint); }
 .notice.bad { background: var(--bad-tint); }
-.thumb-head { display: flex; gap: 12px; align-items: center; }
-.thumb-head .sw { width: 52px; height: 52px; flex: none; }
-.thumb-head b { font-family: var(--display); font-size: 19px; font-weight: 700; display: block; }
-.thumb-head small { color: var(--ink-2); display: block; }
 
 /* ---------- stepper ---------- */
 .stepper { display: inline-flex; align-items: stretch; border: 1.5px solid var(--line-strong); border-radius: 12px; overflow: hidden; }
@@ -467,13 +461,50 @@ input[type="range"] { width: 100%; accent-color: var(--cyan); margin: 0; height:
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 6s; } .bar i { transition: none; } }
 
 /* ---------- bottom sheet ---------- */
-.sheet-backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.45); z-index: 40; display: flex; align-items: flex-end; justify-content: center; }
+/* A native dialog. The head and foot stay in view, the content between them scrolls. */
 .sheet {
-  width: 100%; max-width: 520px; max-height: 92dvh; overflow-y: auto; background: var(--surface);
-  border-radius: 20px 20px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom, 0px));
-  display: flex; flex-direction: column; gap: 14px;
+  --side: 16px; --head: 18px; --end: calc(18px + env(safe-area-inset-bottom, 0px));
+  width: 100%; max-width: 520px; max-height: 92dvh; margin: auto auto 0; padding: 0; border: 0;
+  background: var(--surface); color: var(--ink); border-radius: 20px 20px 0 0;
 }
+.sheet[open] { display: flex; flex-direction: column; }
+.sheet::backdrop { background: rgb(0 0 0 / 0.45); }
+/* The page behind stays put. */
+dialog:modal { overscroll-behavior: contain; }
+dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
 .sheet h2 { font-size: 22px; font-weight: 700; }
+.sheet-head { flex: none; justify-content: space-between; padding: var(--head) var(--side) 8px; }
+.sheet-head > :last-child { flex: none; }
+/* The 6px on top keeps the focus ring of the first field from being cut off. */
+.sheet-body {
+  flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 14px; padding: 6px var(--side) var(--end);
+}
+.sheet-foot {
+  flex: none; display: flex; gap: 10px; border-top: 1px solid var(--line);
+  padding: 12px var(--side) calc(12px + env(safe-area-inset-bottom, 0px));
+}
+.sheet:has(> .sheet-foot) { --end: 14px; }
+
+/* ---------- message with Undo ---------- */
+/* Above a page's bottom bar or floating button. In a sheet, over the end of its content. */
+.toast {
+  position: fixed; left: 0; right: 0; bottom: calc(88px + env(safe-area-inset-bottom, 0px)); z-index: 30;
+  display: flex; justify-content: center; padding: 0 16px; pointer-events: none;
+}
+.sheet-toast { flex: none; position: relative; }
+.sheet-toast .toast { position: absolute; left: 0; bottom: var(--end); }
+.toast-msg {
+  display: flex; align-items: center; gap: 8px; min-height: 48px; max-width: 488px; padding: 2px 16px;
+  border-radius: var(--radius); background: var(--ink); color: var(--surface); pointer-events: auto;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 0.22);
+}
+.toast-msg span { min-width: 0; padding: 8px 0; overflow-wrap: anywhere; }
+.toast-msg button {
+  flex: none; min-width: 48px; min-height: 44px; margin-right: -8px; padding: 0 8px; border: 0; background: none;
+  font-weight: 700; text-decoration: underline; text-underline-offset: 3px;
+}
+.toast-msg button:focus-visible { outline-color: currentColor; outline-offset: -2px; }
 
 /* ---------- setup / auth ---------- */
 .brand { display: flex; gap: 3px; align-items: center; }
@@ -744,8 +775,9 @@ input[type="range"] { width: 100%; accent-color: var(--cyan); margin: 0; height:
   .mc-bar { width: clamp(12px, 40%, 24px); max-width: none; }
 
   /* Sheets open as a dialog in the middle of the window. */
-  .sheet-backdrop { align-items: center; padding: 24px; }
-  .sheet { max-width: 560px; max-height: 88dvh; border-radius: 20px; padding: 22px 24px; }
+  .sheet { --side: 24px; --head: 22px; --end: 22px; max-width: 560px; max-height: 88dvh; margin: auto; border-radius: 20px; }
+  /* Centered on the content, beside the sidebar. */
+  .toast { left: var(--nav-w); }
 }
 
 /* ---------- smaller laptops: keep figures whole ---------- */

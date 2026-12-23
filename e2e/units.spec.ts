@@ -8,6 +8,7 @@
 import { expect, test, type BrowserContext, type Page, type Route } from "@playwright/test";
 import path from "node:path";
 import type { Idea } from "../lib/ideas";
+import { goStep, materialRow, pickItem } from "./steps";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "https://mpdfqgspemvikddgnudn.supabase.co";
 const REF = new URL(SUPABASE_URL).hostname.split(".")[0];
@@ -213,26 +214,32 @@ test("a bottle of glue by the ml and a roll of Photo Top by the foot, priced by 
   await page.goto("/new");
   await page.getByRole("button", { name: "Enter it by hand" }).click();
   await page.getByLabel("Product name").fill("Laminated photo card");
-  await page.getByRole("button", { name: "Nexjet Photo Top 8.5 in", exact: true }).click();
-  const film = page.getByTestId("component-amount").filter({ hasText: "Nexjet Photo Top" });
-  await expect(film.getByRole("group", { name: "Nexjet Photo Top 8.5 in unit" }).getByRole("button", { name: "in", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await film.getByLabel("Nexjet Photo Top 8.5 in amount").fill("11");
+  await goStep(page, "Materials");
+  await materialRow(page, "Nexjet Photo Top 8.5 in").getByRole("button").first().click();
+  let sheet = page.getByRole("dialog", { name: "Nexjet Photo Top 8.5 in" });
+  await expect(sheet.getByRole("group", { name: "Nexjet Photo Top 8.5 in unit" }).getByRole("button", { name: "in", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await sheet.getByLabel("Nexjet Photo Top 8.5 in amount").fill("11");
   // 11 in of 164 ft: 0.9167 ft at ₱3.1646 = ₱2.90
-  await expect(film.getByTestId("amount-cost")).toHaveText("₱2.90 for one piece · 0.9167 ft of a 164 ft roll");
+  await expect(sheet.getByTestId("amount-cost")).toHaveText("₱2.90 for one piece · 0.9167 ft of a 164 ft roll");
   // The same 11, read as cm now: metric used from a roll sold in feet
-  await film.getByRole("button", { name: "cm", exact: true }).click();
-  await expect(film.getByTestId("amount-cost")).toHaveText("₱1.14 for one piece · 0.3609 ft of a 164 ft roll");
+  await sheet.getByRole("button", { name: "cm", exact: true }).click();
+  await expect(sheet.getByTestId("amount-cost")).toHaveText("₱1.14 for one piece · 0.3609 ft of a 164 ft roll");
+  await sheet.getByRole("button", { name: "Add · ₱1.14" }).click();
+  await expect(materialRow(page, "Nexjet Photo Top 8.5 in")).toContainText("11 cm · ₱1.14");
 
-  await page.getByRole("button", { name: "Mod Podge glue", exact: true }).click();
-  const glue = page.getByTestId("component-amount").filter({ hasText: "Mod Podge glue" });
-  await expect(glue.getByRole("group", { name: "Mod Podge glue unit" }).getByRole("button", { name: "ml", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await glue.getByLabel("Mod Podge glue amount").fill("5");
-  await expect(glue.getByTestId("amount-cost")).toHaveText("₱2.50 for one piece · 5 ml of a 120 ml bottle");
+  await materialRow(page, "Mod Podge glue").getByRole("button").first().click();
+  sheet = page.getByRole("dialog", { name: "Mod Podge glue" });
+  await expect(sheet.getByRole("group", { name: "Mod Podge glue unit" }).getByRole("button", { name: "ml", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await sheet.getByLabel("Mod Podge glue amount").fill("5");
+  await expect(sheet.getByTestId("amount-cost")).toHaveText("₱2.50 for one piece · 5 ml of a 120 ml bottle");
+  await sheet.getByRole("button", { name: "Add · ₱2.50" }).click();
+  await expect(materialRow(page, "Mod Podge glue")).toContainText("5 ml · ₱2.50");
 
-  // Pieces stay as they were: one eyelet, a stepper, no unit to pick.
-  await page.getByRole("button", { name: "Eyelet", exact: true }).click();
-  await expect(page.getByTestId("component-amount")).toHaveCount(2);
+  // Pieces stay as they were: one eyelet, a stepper on its row, no unit to pick.
+  await pickItem(page, "Eyelet");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Eyelet quantity" }).locator("output")).toHaveText("1");
+  await expect(page.getByTestId("picked")).toContainText("3 picked");
   await shot(page, "03-parts-amounts");
 });
 
@@ -286,7 +293,10 @@ test("a material used by a product changes measure: it warns, and the product as
 
   await page.goto("/products/prod-box");
   await expect(page.getByText("Some answers are needed again.")).toBeVisible();
-  await page.getByRole("button", { name: "Edit recipe" }).click();
+  await page.getByTestId("edit-materials").click();
+  const line = materialRow(page, "Satin ribbon");
+  await expect(line).toHaveAttribute("data-state", "ask");
+  await line.getByRole("button").first().click();
   const asked = page.getByTestId("component-amount");
   await expect(asked).toHaveClass(/ask/);
   await expect(asked.locator(".label")).toHaveText("Satin ribbon is now bought by length · how much goes into one piece?");
@@ -297,6 +307,8 @@ test("a material used by a product changes measure: it warns, and the product as
   // ₱60 for 25 m = ₱0.024 a cm, 30 cm = ₱0.72
   await expect(asked.getByTestId("amount-cost")).toHaveText("₱0.72 for one piece · 0.3 m of a 25 m roll");
   await expect(asked).not.toHaveClass(/ask/);
+  await page.getByRole("button", { name: "Done · ₱0.72" }).click();
+  await expect(line).toContainText("30 cm · ₱0.72");
 });
 
 test("an idea with a roll: 30 cm in the recipe, rolls for the order, and the new roll is added by the meter", async ({ context, page }) => {

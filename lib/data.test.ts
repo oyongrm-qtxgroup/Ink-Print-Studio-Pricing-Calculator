@@ -1,6 +1,8 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
-import { isMissingTable, splitMaterials, toBundle, unitsReadyIn, type MaterialRow } from "./data";
-import { isSheet, itemsOf, sheetsOf, type Material } from "./types";
+import { isMissingTable, removePhotoFiles, removeUnusedPhotos, savePhotos, splitMaterials, toBundle, unitsReadyIn, type MaterialRow } from "./data";
+import { PhotosChangedError } from "./photos";
+import { isSheet, itemsOf, sheetsOf, type Library, type Material } from "./types";
 
 const row = (over: Partial<MaterialRow>): MaterialRow => ({
   id: "x",
@@ -143,5 +145,84 @@ describe("bundles as the database returns them", () => {
     expect(isMissingTable({ code: "42P01" })).toBe(true);
     expect(isMissingTable({ code: "42501" })).toBe(false);
     expect(isMissingTable(null)).toBe(false);
+  });
+});
+
+describe("changing only a saved product's photos", () => {
+  const part = { id: "p1", position: 0, kind: "component", label: "Hanger", material_id: "wire", sheets: null, spoilage: 0, sides: null, color_mode: null, quantity: "3", unit: "piece", coverage: null, machine_id: null, printer_id: null, minutes: null, pieces_per_sheet: 1, ai_fields: [] };
+  const row = { id: "cal", name: "Wall calendar", product_type: "Calendar", size: "A3", printer_id: null, minutes_per_piece: "12", selling_price: "350.00", is_template: true, from_template_id: null, order_pieces: 20, delivery: "customer", ai_fields: [], product_parts: [part], product_photos: [{ path: "b", position: 1 }, { path: "a", position: 0 }] };
+  const library = { machines: [] } as unknown as Library;
+
+  /** A database that holds these products, and what is saved to it. */
+  function database(rows: { id: string }[]) {
+    const saved: Record<string, unknown>[] = [];
+    const sb = {
+      from: () => ({ select: () => ({ eq: async (_: string, id: string) => ({ data: rows.filter((r) => r.id === id), error: null }) }) }),
+      rpc: async (_: string, { p }: { p: Record<string, unknown> }) => {
+        saved.push(p);
+        return { data: null, error: null };
+      },
+    } as unknown as SupabaseClient;
+    return { sb, saved };
+  }
+
+  it("keeps a recipe that is newer in the database than on this phone", async () => {
+    const { sb, saved } = database([row]);
+    await savePhotos(sb, library, "cal", ["b", "x"], ["a", "b"]);
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ id: "cal", name: "Wall calendar", selling_price: 350, minutes_per_piece: 12, is_template: true, order_pieces: 20, photos: ["b", "x"] });
+    expect(saved[0].parts).toMatchObject([{ label: "Hanger", material_id: "wire", quantity: 3, unit: "piece" }]);
+  });
+
+  it("photos changed on another device are not overwritten from an old list", async () => {
+    const { sb, saved } = database([row]);
+    // The database has a and b: this phone still shows only a, and then the two the other way round.
+    for (const old of [["a"], ["b", "a"], []]) {
+      await expect(savePhotos(sb, library, "cal", ["a", "x"], old)).rejects.toThrow(PhotosChangedError);
+    }
+    expect(saved).toEqual([]);
+  });
+
+  it("a change that was saved although its answer was lost is done, not saved again", async () => {
+    const { sb, saved } = database([row]);
+    await savePhotos(sb, library, "cal", ["a", "b"], ["a", "b", "c"]);
+    expect(saved).toEqual([]);
+  });
+
+  it("a product deleted on another device is not brought back", async () => {
+    const { sb, saved } = database([]);
+    await expect(savePhotos(sb, library, "cal", ["x"], [])).rejects.toThrow("This product is not in your list any more.");
+    expect(saved).toEqual([]);
+  });
+
+  describe("removing photo files", () => {
+    /** The files taken out of storage, with this answer to what is saved. */
+    async function removed(load: () => Promise<unknown>, files: string[]) {
+      const gone: string[] = [];
+      const sb = {
+        from: () => ({ select: () => ({ eq: load }) }),
+        storage: { from: () => ({ remove: async (paths: string[]) => void gone.push(...paths) }) },
+      } as unknown as SupabaseClient;
+      await removeUnusedPhotos(sb, "cal", files);
+      return gone;
+    }
+
+    it("leaves the ones the saved product uses", async () => {
+      expect(await removed(async () => ({ data: [row], error: null }), ["a", "x", "b"])).toEqual(["x"]);
+    });
+
+    it("removes them all when the product was never saved", async () => {
+      expect(await removed(async () => ({ data: [], error: null }), ["x"])).toEqual(["x"]);
+    });
+
+    it("removes nothing when it cannot see what is saved", async () => {
+      expect(await removed(async () => ({ data: null, error: { message: "offline" } }), ["x"])).toEqual([]);
+      expect(await removed(() => Promise.reject(new Error("offline")), ["x"])).toEqual([]);
+    });
+  });
+
+  it("a photo file that cannot be removed is left, without an error", async () => {
+    const sb = { storage: { from: () => ({ remove: () => Promise.reject(new Error("offline")) }) } } as unknown as SupabaseClient;
+    await expect(removePhotoFiles(sb, ["a"])).resolves.toBeUndefined();
   });
 });

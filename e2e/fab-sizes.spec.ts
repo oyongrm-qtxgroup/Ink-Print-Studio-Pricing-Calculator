@@ -5,6 +5,7 @@
 // Screenshots land in test-results/fab-sizes-shots (or SHOTS_DIR).
 import { expect, test, type BrowserContext, type Locator, type Page, type Route } from "@playwright/test";
 import path from "node:path";
+import { materialRow } from "./steps";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "https://mpdfqgspemvikddgnudn.supabase.co";
 const REF = new URL(SUPABASE_URL).hostname.split(".")[0];
@@ -208,15 +209,15 @@ test("on a laptop the main action is in the header and nothing floats", async ({
   await expect(page.locator("header").getByRole("button", { name: "+ Log an order of this" })).toBeVisible();
 });
 
-test("the AI's size guesses come with every other size, not just the two", async ({ context, page }) => {
+// The size question itself, with the AI's guesses, is in editor-product.spec.ts.
+test("a 2x2 on 4R photo paper is offered six to a sheet, also in a draft made before the three steps", async ({ context, page }) => {
   await openApp(context, page, freshDb());
-  // The draft from the photos, as the review screen keeps it: the AI was torn between 4R and 5R
   const draft = {
     product: {
       id: "draft-id",
       name: "ID Photo Set",
       product_type: "Photo print",
-      size: null,
+      size: "2x2",
       printer_id: null,
       minutes_per_piece: null,
       selling_price: null,
@@ -224,51 +225,17 @@ test("the AI's size guesses come with every other size, not just the two", async
       from_template_id: null,
       order_pieces: null,
       delivery: "customer",
-      ai_fields: ["name", "product_type"],
+      ai_fields: [],
       parts: [],
       photos: [],
     },
-    meta: { source: "ai", photoCount: 1, sizeOptions: ["4R", "5R"] },
+    meta: { source: "manual" },
     step: "parts",
   };
   await page.addInitScript((d) => sessionStorage.setItem("ink-draft:draft-id", JSON.stringify(d)), draft);
   await page.goto("/edit/draft-id");
-  await expect(page.getByRole("heading", { name: "Is this right?" })).toBeVisible();
-
-  const size = page.getByTestId("size-field");
-  await expect(size.locator(".label").first()).toHaveText("Size · pick one");
-  // The AI's two guesses first...
-  await expect(size.locator(".chip.suggest")).toHaveText(["4R", "5R"]);
-  // ...then every size, on the photo sizes for a photo print
-  await expect(size.getByRole("button", { name: "Photo", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(size.locator(".chips").last().getByRole("button")).toHaveText(["2R", "3R", "4R", "5R", "6R", "8R", "S8R", "10R", "11R", "12R"]);
-  await shot(page, "5-ai-size-question", true);
-
-  // She made it A5: one tap on Paper, one on A5
-  await size.getByRole("button", { name: "Paper", exact: true }).click();
-  await expect(size.locator(".chips").last().getByRole("button")).toHaveText(["A4", "A3", "A5", "A6", "B5", "Letter", "Long", "Legal", "13x19"]);
-  await size.getByRole("button", { name: "A5", exact: true }).click();
-  // Answered: the question becomes the ordinary size row, with A5 picked and said in full
-  await expect(size.locator(".label").first()).toHaveText("Size");
-  await expect(size.getByRole("button", { name: "A5", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(size.getByTestId("size-note")).toHaveText("A5 is 148 x 210 mm, half an A4.");
-  await expect(page.locator(".thumb-head b")).toHaveText("ID Photo Set · A5");
-
-  // ID photo sizes are there too
-  await size.getByRole("button", { name: "ID & cards", exact: true }).click();
-  await size.getByRole("button", { name: "2x2", exact: true }).click();
-  await expect(size.getByTestId("size-note")).toHaveText("2x2 is 2 x 2 in ID photo.");
-  // and a 2x2 on 4R photo paper is offered six to a sheet
-  await page.getByRole("button", { name: "+ Add a printed part" }).click();
-  const part = page.getByTestId("printed-part").nth(0);
-  await part.getByRole("button", { name: "Glossy Photo Paper 4R" }).click();
-  await expect(part.getByTestId("fit-hint")).toHaveText("2x2 fits 6 to one 4R sheet. Printing them together? Tap “Several on one sheet”.");
-
-  // A size typed under Other that cannot be read says so
-  await size.getByRole("button", { name: "Other", exact: true }).click();
-  await size.getByLabel("Other paper size").fill("big square");
-  await expect(size.getByTestId("size-note")).toContainText("The app cannot read “big square” as a size");
-  await size.getByLabel("Other paper size").fill("8.5x13");
-  await expect(size.getByTestId("size-note")).toHaveText("8.5x13 is 8.5 x 13 in (216 x 330 mm), the same as Long.");
-  await shot(page, "6-size-other", true);
+  await materialRow(page, "Glossy Photo Paper 4R").getByRole("button").first().click();
+  const sheet = page.getByRole("dialog", { name: "Glossy Photo Paper 4R" });
+  await expect(sheet.getByTestId("fit-hint")).toHaveText("2x2 fits 6 to one 4R sheet. Printing them together? Tap “Several on one sheet”.");
+  await shot(page, "5-six-to-a-sheet");
 });

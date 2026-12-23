@@ -4,6 +4,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { addMonths, localToday, monthKey, monthLabel } from "../lib/sales";
+import { answerPaper, finishPaper, goStep, materialRow, pickItem, pickKind, pickMachine, pickPaper, pickSize, setStepper } from "./steps";
 
 const EMAIL = process.env.E2E_EMAIL ?? "e2e.owner@inkprint.test";
 const PASSWORD = process.env.E2E_PASSWORD ?? "e2e-password-1234";
@@ -59,15 +60,34 @@ async function expectCalendarBreakdown() {
   await expect(b.getByTestId("order-profit")).toHaveText("₱2,849.60"); // 20 × 142.48
 }
 
-/** Both calendar parts are on the only printer; 1 minute of printing for the cover, 5 for the inside pages. */
-async function answerCalendarPrinting() {
-  const cover = page.getByTestId("printed-part").nth(0);
-  const inside = page.getByTestId("printed-part").nth(1);
-  await expect(cover.getByTestId("part-printer").getByRole("button", { name: "A3 tank inkjet" })).toHaveAttribute("aria-pressed", "true");
-  await expect(inside.getByTestId("part-printer").getByRole("button", { name: "A3 tank inkjet" })).toHaveAttribute("aria-pressed", "true");
-  await expect(cover.getByText("Printing time for one piece?")).toBeVisible();
-  await cover.getByTestId("print-time").getByRole("button", { name: "1 min", exact: true }).click();
-  await inside.getByTestId("print-time").getByRole("button", { name: "5 min", exact: true }).click();
+const calendarCover = { sheets: 1, sides: 1, color: "color", printer: "A3 tank inkjet", minutes: 1 } as const;
+const calendarInside = { sheets: 12, spoiled: 1, sides: 1, color: "color", printer: "A3 tank inkjet", minutes: 5 } as const;
+
+const save = () => page.getByTestId("editor-main").click();
+
+/** Step 3: 12 minutes at ₱350. */
+async function calendarTimeAndPrice() {
+  await goStep(page, "Price");
+  await page.getByRole("button", { name: "10 min", exact: true }).click();
+  await page.getByRole("button", { name: "More minutes" }).click();
+  await page.getByRole("button", { name: "More minutes" }).click();
+  await expect(page.getByTestId("minutes")).toHaveText("12 min");
+  await page.getByLabel("Selling price").fill("350");
+}
+
+/** A change on the product's own page, which saves itself a moment later. */
+async function changeOnPage(field: string, value: unknown, act: () => Promise<void>) {
+  const saved = page.waitForResponse((r) => r.request().method() === "PATCH" && r.ok() && r.request().postDataJSON()?.[field] === value);
+  await act();
+  await saved;
+}
+
+const orderOf = (pieces: number) => changeOnPage("order_pieces", pieces, () => setStepper(page, "pieces", pieces));
+
+/** Opens a part already on the product. */
+async function openPart(name: string) {
+  await materialRow(page, name).getByRole("button").first().click();
+  return page.getByRole("dialog", { name, exact: true });
 }
 
 test("first run: create the account and finish the guided setup", async () => {
@@ -151,65 +171,47 @@ test("add a product by hand, with no photos and no AI", async () => {
   await expect(page.getByText("₱12.00 each")).toBeVisible();
 
   await page.goto("/");
+  await page.getByRole("button", { name: "New", exact: true }).click();
   await page.getByRole("link", { name: "New product", exact: true }).click();
   await page.getByRole("button", { name: "Enter it by hand" }).click();
-  await expect(page.getByRole("heading", { name: "What is it made of?" })).toBeVisible();
-
   await page.getByLabel("Product name").fill("Wall calendar A3");
-  await page.getByRole("button", { name: "Calendar", exact: true }).click();
-  await page.getByRole("button", { name: "A3", exact: true }).first().click();
+  await pickKind(page, "Calendar");
+  await pickSize(page, "A3");
+  await save(); // Next
 
-  // Cover
-  await page.getByRole("button", { name: "+ Add a printed part" }).click();
-  const cover = page.getByTestId("printed-part").nth(0);
-  await cover.getByLabel("Part name").fill("Cover");
-  await cover.getByRole("button", { name: "Cover paper 250gsm A3" }).click();
-  await cover.getByRole("button", { name: "1", exact: true }).click();
+  // The printer is chosen on each printed part; inside pages are 12 sheets plus 1 spoiled
+  await pickPaper(page, "Cover paper 250gsm A3", { usedFor: "Cover", ...calendarCover });
+  await pickPaper(page, "Gloss paper 200gsm A3", { usedFor: "Inside pages", ...calendarInside });
+  // Binding and extras: one tap each
+  await pickItem(page, "Wire-o and hanger");
+  await pickItem(page, "Backing board");
+  await pickItem(page, "Sleeve");
+  await expect(page.getByTestId("picked")).toContainText("5 picked · ₱173.10");
+  await save(); // Next
 
-  // Inside pages: 12 sheets plus 1 spoiled
-  await page.getByRole("button", { name: "+ Add a printed part" }).click();
-  const inside = page.getByTestId("printed-part").nth(1);
-  await inside.getByLabel("Part name").fill("Inside pages");
-  await inside.getByRole("button", { name: "Gloss paper 200gsm A3" }).click();
-  await inside.getByRole("button", { name: "12", exact: true }).click();
-  await inside.getByRole("button", { name: "More spoiled sheets" }).click();
-
-  // The printer is chosen on each printed part, never as a separate section
-  await expect(page.getByRole("region", { name: "Printer" })).toHaveCount(0);
-  await answerCalendarPrinting();
-  // Its power was not set at setup, so it is asked once, then the rate from the bill
+  // The printer's power was not set at setup, so it is asked once, then the rate from the bill
+  await page.getByRole("button", { name: "Answer: Watts of A3 tank inkjet" }).click();
   const watts = page.getByTestId("watts-gap");
   await expect(watts.getByText("Power needed once · A3 tank inkjet")).toBeVisible();
   await watts.getByLabel("Power it uses").fill("18");
   await watts.getByRole("button", { name: "Save 18 W for next time" }).click();
+  await expect(watts).toHaveCount(0);
+  await page.getByRole("button", { name: "Answer: Electricity rate from your bill" }).click();
   const rateGap = page.getByTestId("rate-gap");
   await rateGap.getByRole("button", { name: "From my bill" }).click();
   await rateGap.getByLabel("Amount due on the bill").fill("3250");
   await rateGap.getByLabel("kWh used on the bill").fill("260");
   await expect(rateGap.getByText("₱12.50 per kWh", { exact: true })).toBeVisible();
   await rateGap.getByRole("button", { name: "Save ₱12.50 per kWh" }).click();
-  await expect(page.getByTestId("watts-gap")).toHaveCount(0);
+  await expect(rateGap).toHaveCount(0);
 
-  // Binding and extras: one tap each
-  const extras = page.getByRole("region", { name: "Binding and extras" });
-  await extras.getByRole("button", { name: "Wire-o and hanger" }).click();
-  await extras.getByRole("button", { name: "Backing board" }).click();
-  await extras.getByRole("button", { name: "Sleeve" }).click();
-
-  await expect(page.getByText("all answered")).toBeVisible();
-  await page.getByRole("button", { name: "Looks right" }).click();
-
-  // Time and price
-  await expect(page.getByRole("heading", { name: "Time and price" })).toBeVisible();
-  await page.getByRole("button", { name: "10 min" }).click();
-  await page.getByRole("button", { name: "More minutes" }).click();
-  await page.getByRole("button", { name: "More minutes" }).click();
-  await expect(page.getByTestId("minutes")).toHaveText("12 min");
-  await page.getByLabel("Selling price").fill("350");
-  await page.getByRole("button", { name: "20", exact: true }).click();
+  await calendarTimeAndPrice();
+  await expect(page.getByTestId("total-cost")).toHaveText("₱207.52");
+  await expect(page.getByTestId("profit")).toHaveText("₱142.48");
+  await save();
+  await expect(page).toHaveURL(/\/products\/[^/]+$/);
   await expect(page.getByRole("button", { name: "Customer pays" })).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Show profit" }).click();
-  await expect(page.getByTestId("breakdown")).toBeVisible();
+  await orderOf(20);
 });
 
 test("the breakdown matches the A3 calendar test case, and saves", async () => {
@@ -240,9 +242,10 @@ test("the breakdown matches the A3 calendar test case, and saves", async () => {
   await expect(page.getByText("Set the fuel amount for one trip in Settings.")).toBeVisible();
   await page.getByRole("button", { name: "Customer pays" }).click();
 
-  await page.getByLabel(/Keep as a template/).check();
-  await page.getByRole("button", { name: "Save product" }).click();
-  await expect(page).toHaveURL(/\/products\//);
+  await changeOnPage("is_template", true, () => page.getByLabel(/^Template/).check());
+  // saved and read back
+  await page.reload();
+  await expect(page.getByLabel(/^Template/)).toBeChecked();
   await expectCalendarBreakdown();
 
   await page.getByRole("button", { name: "Back", exact: true }).click();
@@ -306,36 +309,34 @@ test("photos to draft: three photos, mocked model reply, review and save", async
   await expect(page.getByText(/Photo 4 of up to 6 · now the back/)).toBeVisible();
   await page.getByRole("button", { name: "Done · 3" }).click();
 
-  // Review: AI values marked, the cover paper is asked
-  await expect(page.getByRole("heading", { name: "Is this right?" })).toBeVisible();
-  expect(sentPaths).toHaveLength(3);
-  await expect(page.getByText("3 photos · new recipe")).toBeVisible();
-  // the cover paper and each part's printing time; the only printer is already chosen
-  await expect(page.getByText("3 left to answer")).toBeVisible();
+  // Step 1: the AI's answers are marked
   await expect(page.getByLabel("Product name")).toHaveValue("Wall calendar 2027");
-  expect(await page.locator(".chip.ai").count()).toBeGreaterThan(5);
-  const cover = page.getByTestId("printed-part").nth(0);
-  await expect(cover.getByText("Paper · pick one")).toBeVisible();
-  await expect(cover.locator("button.chip", { hasText: /^1$/ })).toHaveClass(/ai/);
-  const inside = page.getByTestId("printed-part").nth(1);
-  await expect(inside.getByRole("button", { name: "Gloss paper 200gsm A3" })).toHaveClass(/ai/);
-  await expect(page.getByRole("button", { name: "Answer 3 more" })).toBeDisabled();
+  expect(sentPaths).toHaveLength(3);
+  await expect(page.locator(".photos-strip img")).toHaveCount(3);
+  await expect(page.getByTestId("kind-line")).toContainText("AICalendar");
+  await expect(page.getByTestId("size-line")).toContainText("AIA3");
+  await save(); // Next
 
-  await cover.getByRole("button", { name: "Cover paper 250gsm A3" }).click();
-  await inside.getByRole("button", { name: "More spoiled sheets" }).click();
-  await answerCalendarPrinting();
-  await expect(page.getByText("all answered")).toBeVisible();
-  await page.getByRole("button", { name: "Looks right" }).click();
+  // Step 2: only the cover paper is asked. The only printer is already chosen, and its printing time follows the calendar made before
+  await expect(page.getByTestId("picked")).toContainText("5 picked");
+  await expect(page.getByTestId("picked")).toContainText("1 to answer");
+  await page.getByTestId("picked").click();
+  const list = page.getByRole("dialog", { name: "Picked for this product" });
+  await list.getByRole("button", { name: /Cover paper 250gsm A3/ }).click();
+  await finishPaper(page, "Cover paper 250gsm A3", calendarCover);
+  const inside = await openPart("Gloss paper 200gsm A3");
+  await expect(inside.getByTestId("sheets").locator(".stepper")).toHaveClass(/ai/);
+  await expect(inside.getByTestId("sheets").locator("output")).toHaveText("12");
+  await expect(inside.getByTestId("printing")).toContainText("A3 tank inkjet · 5 min");
+  await finishPaper(page, "Gloss paper 200gsm A3", calendarInside);
+  await expect(page.getByTestId("picked")).toContainText("5 picked · ₱173.10");
+  await expect(page.getByTestId("picked")).not.toContainText("to answer");
 
-  await page.getByRole("button", { name: "10 min" }).click();
-  await page.getByRole("button", { name: "More minutes" }).click();
-  await page.getByRole("button", { name: "More minutes" }).click();
-  await page.getByLabel("Selling price").fill("350");
-  await page.getByRole("button", { name: "20", exact: true }).click();
-  await page.getByRole("button", { name: "Show profit" }).click();
+  await calendarTimeAndPrice();
+  await save();
+  await expect(page).toHaveURL(/\/products\/[^/]+$/);
+  await orderOf(20);
   await expectCalendarBreakdown();
-  await page.getByRole("button", { name: "Save product" }).click();
-  await expect(page).toHaveURL(/\/products\//);
   await expect(page.locator(".photos-strip img")).toHaveCount(3);
   await page.unroute("**/api/draft");
 });
@@ -365,15 +366,18 @@ test("photos that match a template load its recipe", async () => {
   await page.getByRole("button", { name: "Done · 1" }).click();
   await expect(page.getByText(/look like your template/)).toBeVisible();
   await expect(page.getByLabel("Product name")).toHaveValue("Wall calendar A3");
-  await expect(page.getByText("all answered")).toBeVisible();
-  await page.getByRole("button", { name: "Looks right" }).click();
-  // the template's time and price came with it
+  // the template's time and price came with it, and nothing is left to answer
+  await goStep(page, "Price");
+  await expect(page.getByRole("button", { name: /^Answer: / })).toHaveCount(0);
   await expect(page.getByTestId("minutes")).toHaveText("12 min");
   await expect(page.getByLabel("Selling price")).toHaveValue("350");
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.getByTestId("total-cost")).toHaveText("₱207.52");
+  await goStep(page, "Product");
   await page.getByRole("button", { name: "Use the AI's draft instead" }).click();
   await expect(page.getByLabel("Product name")).toHaveValue("Wall calendar");
-  await expect(page.getByText("Paper · pick one")).toBeVisible();
+  await goStep(page, "Materials");
+  await expect(page.getByTestId("dropped").getByRole("button", { name: "+ Gold foil" })).toBeVisible();
+  await expect(page.getByTestId("picked")).toContainText("1 to answer");
   await page.unroute("**/api/draft");
 });
 
@@ -396,9 +400,9 @@ test("with no AI key, the photo step falls back to manual entry", async () => {
   await page.goto("/new/photos");
   await page.getByTestId("upload-input").setInputFiles(photos.slice(0, 2));
   await page.getByRole("button", { name: "Done · 2" }).click();
-  await expect(page.getByRole("heading", { name: "What is it made of?" })).toBeVisible();
+  await expect(page.getByLabel("Product name")).toBeVisible();
   await expect(page.getByText("Drafting from photos is not switched on yet, so enter the parts by hand.")).toBeVisible();
-  await expect(page.locator(".thumb-head img")).toBeVisible();
+  await expect(page.locator(".photos-strip img")).toHaveCount(2);
   await page.unroute("**/api/draft");
 });
 
@@ -443,34 +447,33 @@ test("machines: a six-ink printer, a laminator and electricity from the bill", a
   await page.goto("/new");
   await page.getByRole("button", { name: "Enter it by hand" }).click();
   await page.getByLabel("Product name").fill("Laminated photo card A3");
-  await page.getByRole("button", { name: "Greeting card", exact: true }).click();
-  await page.getByRole("button", { name: "+ Add a printed part" }).click();
-  const card = page.getByTestId("printed-part").nth(0);
-  await card.getByRole("button", { name: "Cover paper 250gsm A3" }).click();
-  await card.getByRole("button", { name: "1", exact: true }).click();
-  // two printers now, so this part asks which one; this one prices ink from the bottles
-  await expect(card.getByText("Printer · pick one")).toBeVisible();
-  await card.getByTestId("part-printer").getByRole("button", { name: "Photo printer A3" }).click();
-  await expect(card.getByText("Ink on the page · pick one")).toBeVisible();
-  await card.getByRole("button", { name: "Full photo" }).click();
+  await pickKind(page, "Greeting card");
+  await goStep(page, "Materials");
+  await materialRow(page, "Cover paper 250gsm A3").getByRole("button").first().click();
+  // two printers now; the new paper starts on the one used last, and this one prices ink from the bottles
+  const card = page.getByRole("dialog", { name: "Cover paper 250gsm A3" });
+  await expect(card.getByTestId("printing")).toContainText("A3 tank inkjet");
+  await expect(card.getByTestId("coverage")).toHaveCount(0);
   // two minutes of printing
-  await card.getByTestId("print-time").getByRole("button", { name: "2 min", exact: true }).click();
-  // the other machines never list a printer, so a printer cannot be picked twice
-  const machines = page.getByRole("region", { name: "Other machines used" });
-  await expect(machines.getByRole("button", { name: "Photo printer A3" })).toHaveCount(0);
-  await expect(machines.getByRole("button", { name: "A3 tank inkjet" })).toHaveCount(0);
+  await answerPaper(page, "Cover paper 250gsm A3", { sheets: 1, sides: 1, color: "color", printer: "Photo printer A3", minutes: 2 });
+  await expect(card.getByText("How full the page is · pick one")).toBeVisible();
+  await finishPaper(page, "Cover paper 250gsm A3", { coverage: "Full photo" });
+  // the machines never list a printer, so a printer cannot be picked twice
+  await expect(materialRow(page, "Photo printer A3")).toHaveCount(0);
+  await expect(materialRow(page, "A3 tank inkjet")).toHaveCount(0);
   // two minutes on the laminator
-  await machines.getByRole("button", { name: "A3 laminator" }).click();
-  await expect(machines.getByText("A3 laminator · minutes for one piece?")).toBeVisible();
-  await machines.getByRole("button", { name: "2 min", exact: true }).click();
+  await pickMachine(page, "A3 laminator", 2);
   // the electricity rate was saved with the calendar, so it is not asked again
-  await expect(page.getByTestId("rate-gap")).toHaveCount(0);
-  await expect(page.getByText("all answered")).toBeVisible();
-  await page.getByRole("button", { name: "Looks right" }).click();
-
+  await goStep(page, "Price");
+  await expect(page.getByRole("button", { name: /^Answer: / })).toHaveCount(0);
   await page.getByRole("button", { name: "5 min", exact: true }).click();
   await page.getByLabel("Selling price").fill("120");
-  await page.getByRole("button", { name: "Show profit" }).click();
+  await expect(page.getByTestId("materials")).toHaveText("17.89");
+  await expect(page.getByTestId("time")).toHaveText("7.50");
+  await expect(page.getByTestId("overhead")).toHaveText("2.93");
+  await expect(page.getByTestId("total-cost")).toHaveText("₱28.32");
+  await save();
+  await expect(page).toHaveURL(/\/products\/[^/]+$/);
   const b = page.getByTestId("breakdown");
   // ink: 0.8 ml × full × A3 (2 A4s) × ₱5.5571 a ml
   await expect(b.getByText("Ink, 1 side × 8.8914 (full photo, A3)")).toBeVisible();
@@ -487,9 +490,6 @@ test("machines: a six-ink printer, a laminator and electricity from the bill", a
   await expect(b.getByTestId("total-cost")).toHaveText("₱28.32");
   await expect(b.getByTestId("profit")).toHaveText("₱91.68");
   await expect(b.getByTestId("margin")).toHaveText("76.4% margin");
-  await page.getByRole("button", { name: "Save product" }).click();
-  await expect(page).toHaveURL(/\/products\//);
-  await expect(page.getByTestId("total-cost")).toHaveText("₱28.32");
 
   // Machine wear is shared across working minutes, so the calendar now carries
   // 12 min × ₱0.0495 = ₱0.59 of it: ₱207.52 → ₱208.11
@@ -512,36 +512,28 @@ test("one product on two printers: each printer chosen once, counted once", asyn
   await page.goto("/new");
   await page.getByRole("button", { name: "Enter it by hand" }).click();
   await page.getByLabel("Product name").fill("Invitation set A3");
-  await page.getByRole("button", { name: "Invitation set", exact: true }).click();
+  await pickKind(page, "Invitation set");
+  await goStep(page, "Materials");
 
   // The card: on the photo printer, from its bottles
-  await page.getByRole("button", { name: "+ Add a printed part" }).click();
-  const card = page.getByTestId("printed-part").nth(0);
-  await card.getByRole("button", { name: "Cover paper 250gsm A3" }).click();
-  await card.getByRole("button", { name: "1", exact: true }).click();
-  await expect(card.getByText("Printer · pick one")).toBeVisible();
-  await card.getByTestId("part-printer").getByRole("button", { name: "Photo printer A3" }).click();
-  await card.getByRole("button", { name: "Full photo" }).click();
-  await card.getByTestId("print-time").getByRole("button", { name: "2 min", exact: true }).click();
+  await pickPaper(page, "Cover paper 250gsm A3", { sheets: 1, sides: 1, color: "color", printer: "Photo printer A3", coverage: "Full photo", minutes: 2 });
 
   // The insert starts on the card's printer, then moves to the spare printer
-  await page.getByRole("button", { name: "+ Add a printed part" }).click();
-  const insert = page.getByTestId("printed-part").nth(1);
-  await expect(insert.getByTestId("part-printer").getByRole("button", { name: "Photo printer A3" })).toHaveAttribute("aria-pressed", "true");
-  await insert.getByTestId("part-printer").getByRole("button", { name: "Spare A3 printer" }).click();
-  await insert.getByRole("button", { name: "Gloss paper 200gsm A3" }).click();
-  await insert.getByRole("button", { name: "2", exact: true }).click();
-  await insert.getByRole("button", { name: "Both sides" }).click();
+  await materialRow(page, "Gloss paper 200gsm A3").getByRole("button").first().click();
+  const insert = page.getByRole("dialog", { name: "Gloss paper 200gsm A3" });
+  await expect(insert.getByTestId("printing")).toContainText("Photo printer A3");
+  await finishPaper(page, "Gloss paper 200gsm A3", { sheets: 2, sides: 2, color: "color", printer: "Spare A3 printer", minutes: 1 });
   // a printer with a typed ink price does not ask how much ink is on the page
+  await openPart("Gloss paper 200gsm A3");
   await expect(insert.getByTestId("coverage")).toHaveCount(0);
-  await insert.getByTestId("print-time").getByRole("button", { name: "1 min", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Other machines used" }).getByRole("button", { name: "Spare A3 printer" })).toHaveCount(0);
+  await insert.getByRole("button", { name: "Close" }).click();
 
-  await expect(page.getByText("all answered")).toBeVisible();
-  await page.getByRole("button", { name: "Looks right" }).click();
+  await goStep(page, "Price");
+  await expect(page.getByRole("button", { name: /^Answer: / })).toHaveCount(0);
   await page.getByRole("button", { name: "5 min", exact: true }).click();
   await page.getByLabel("Selling price").fill("150");
-  await page.getByRole("button", { name: "Show profit" }).click();
+  await save();
+  await expect(page).toHaveURL(/\/products\/[^/]+$/);
 
   const b = page.getByTestId("breakdown");
   await expect(b.getByText("Ink, 4 sides × 3.00")).toBeVisible();
@@ -552,8 +544,6 @@ test("one product on two printers: each printer chosen once, counted once", asyn
   await expect(b.getByTestId("electricity")).toHaveCount(2);
   await expect(b.getByTestId("electricity").nth(0)).toHaveText(/Electricity, Photo printer A3 2 min at 19 W\s*0\.01/);
   await expect(b.getByTestId("electricity").nth(1)).toHaveText(/Electricity, Spare A3 printer 1 min at 12 W\s*0\.00/);
-  await page.getByRole("button", { name: "Save product" }).click();
-  await expect(page).toHaveURL(/\/products\//);
 
   // Deleting the spare printer keeps the insert and asks for its printer again
   await page.goto("/materials");
@@ -569,13 +559,16 @@ test("one product on two printers: each printer chosen once, counted once", asyn
 
   await page.goto("/");
   await page.getByTestId("product-list").getByText("Invitation set A3").click();
-  await page.getByRole("button", { name: "Edit recipe" }).click();
-  const insertAgain = page.getByTestId("printed-part").nth(1);
-  await expect(insertAgain.getByRole("button", { name: "Gloss paper 200gsm A3" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("edit-materials").click();
+  await expect(page.getByTestId("picked")).toContainText("1 to answer");
+  await expect(materialRow(page, "Gloss paper 200gsm A3")).toHaveAttribute("data-state", "ask");
+  const insertAgain = await openPart("Gloss paper 200gsm A3");
   await expect(insertAgain.getByText("Printer · pick one")).toBeVisible();
+  await expect(insertAgain.getByTestId("sheets").locator("output")).toHaveText("2");
+  await insertAgain.getByRole("button", { name: "Close" }).click();
   // the card keeps its own printer; nothing is guessed for the insert
-  await expect(page.getByTestId("printed-part").nth(0).getByTestId("part-printer").getByRole("button", { name: "Photo printer A3" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("1 left to answer")).toBeVisible();
+  const cardAgain = await openPart("Cover paper 250gsm A3");
+  await expect(cardAgain.getByTestId("printing")).toContainText("Photo printer A3");
 });
 
 test("materials: filter pills by kind, with counts", async () => {
@@ -930,9 +923,9 @@ test("the main screens look as approved", async () => {
   await page.getByTestId("product-list").getByText("Laminated photo card A3").click();
   await expect(page.getByTestId("breakdown")).toBeVisible();
   await shot("breakdown.png");
-  await page.getByRole("button", { name: "Edit recipe" }).click();
-  await expect(page.getByTestId("printed-part")).toHaveCount(1);
-  await shot("parts.png");
+  await page.getByTestId("edit-materials").click();
+  await expect(page.getByTestId("picked")).toContainText("2 picked");
+  await shot("materials-step.png");
 });
 
 test("on a laptop: sidebar, wide lists, dialogs in the middle", async () => {
@@ -1008,13 +1001,10 @@ test("gift tags printed four to an A4: the sheet is shared by its pieces", async
   await page.goto("/new");
   await page.getByRole("button", { name: "Enter it by hand" }).click();
   await page.getByLabel("Product name").fill("Christmas gift tag");
-  const size = page.locator(".field").filter({ has: page.locator(".label", { hasText: /^Size$/ }) });
-  await size.getByRole("button", { name: "Other", exact: true }).click();
-  await size.getByLabel("Other paper size").fill("4x4");
-
-  await page.getByRole("button", { name: "+ Add a printed part" }).click();
-  const tag = page.getByTestId("printed-part").nth(0);
-  await tag.getByRole("button", { name: "Glossy paper 260gsm A4" }).click();
+  await pickSize(page, "4x4", true);
+  await goStep(page, "Materials");
+  await materialRow(page, "Glossy paper 260gsm A4").getByRole("button").first().click();
+  const tag = page.getByRole("dialog", { name: "Glossy paper 260gsm A4" });
   // the app sees that a 4x4 fits four to an A4, and offers it
   const use = tag.getByTestId("paper-use");
   await expect(use.getByRole("button", { name: "Whole sheets" })).toHaveAttribute("aria-pressed", "true");
@@ -1023,24 +1013,23 @@ test("gift tags printed four to an A4: the sheet is shared by its pieces", async
   const perSheet = tag.getByTestId("pieces-per-sheet");
   await expect(perSheet.getByRole("button", { name: "4", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(perSheet).toContainText("The sheet’s paper, ink and printing time are shared by its 4 pieces.");
-  await expect(tag.getByText("Sheets in one piece")).toHaveCount(0);
-
-  await tag.getByTestId("part-printer").getByRole("button", { name: "Photo printer A3" }).click();
-  await tag.getByRole("button", { name: "Full photo" }).click();
+  await expect(tag.getByTestId("sheets")).toHaveCount(0);
   // printing time is for the whole sheet now
-  await expect(tag.getByText("Printing time for one sheet?")).toBeVisible();
-  await tag.getByTestId("print-time").getByRole("button", { name: "2 min", exact: true }).click();
-  await expect(page.getByText("all answered")).toBeVisible();
-  await page.getByRole("button", { name: "Looks right" }).click();
+  await answerPaper(page, "Glossy paper 260gsm A4", { sides: 1, color: "color", printer: "Photo printer A3", minutes: 2 });
+  await expect(tag.getByTestId("print-time")).toContainText("Printing time for one sheet");
+  await finishPaper(page, "Glossy paper 260gsm A4", { coverage: "Full photo" });
 
   // her time is for the whole sheet too, and an order is printed by the sheet
+  await goStep(page, "Price");
+  await expect(page.getByRole("button", { name: /^Answer: / })).toHaveCount(0);
   await expect(page.getByText("Time to make one sheet of 4")).toBeVisible();
   await page.getByRole("button", { name: "5 min", exact: true }).click();
   await expect(page.getByText("1.25 min for each piece", { exact: false })).toBeVisible();
   await page.getByLabel("Selling price").fill("7");
-  await page.getByRole("button", { name: "50", exact: true }).click();
-  await expect(page.getByTestId("order-sheets-hint")).toHaveText("13 sheets at 4 to a sheet, room for 2 more on the last");
-  await page.getByRole("button", { name: "Show profit" }).click();
+  await expect(page.getByTestId("total-cost")).toHaveText("₱4.35");
+  await save();
+  await expect(page).toHaveURL(/\/products\/[^/]+$/);
+  await orderOf(50);
 
   const b = page.getByTestId("breakdown");
   // ₱266 ÷ 100 = ₱2.66 a sheet, a quarter each
@@ -1062,24 +1051,25 @@ test("gift tags printed four to an A4: the sheet is shared by its pieces", async
   await expect(b.getByTestId("order-profit")).toHaveText("₱131.17");
   await expect(b.getByTestId("order-sheets")).toHaveText(/13 sheets · 2 spaces left blank\s*−1\.33/);
 
-  await page.getByRole("button", { name: "Save product" }).click();
-  await expect(page).toHaveURL(/\/products\/[^/]+$/);
-  await expect(page.getByTestId("profit")).toHaveText("₱2.65");
-
   // saved and read back: still four to a sheet
-  await page.getByRole("button", { name: "Edit recipe" }).click();
-  const saved = page.getByTestId("printed-part").nth(0);
+  await page.reload();
+  await expect(page.getByTestId("profit")).toHaveText("₱2.65");
+  await page.getByTestId("edit-materials").click();
+  const saved = await openPart("Glossy paper 260gsm A4");
   await expect(saved.getByTestId("paper-use").getByRole("button", { name: "Several on one sheet" })).toHaveAttribute("aria-pressed", "true");
   await expect(saved.getByTestId("pieces-per-sheet").getByRole("button", { name: "4", exact: true })).toHaveAttribute("aria-pressed", "true");
 
   // back to whole sheets: the whole sheet lands on one tag again, and the times are per piece
   await saved.getByTestId("paper-use").getByRole("button", { name: "Whole sheets" }).click();
-  await expect(saved.getByText("Sheets in one piece")).toBeVisible();
-  await expect(saved.getByText("Printing time for one piece")).toBeVisible();
-  await page.getByRole("button", { name: "Looks right" }).click();
+  await expect(saved.getByTestId("sheets")).toContainText("Sheets in one piece");
+  await saved.getByTestId("printing").click();
+  await expect(saved.getByTestId("print-time")).toContainText("Printing time for one piece");
+  await saved.getByRole("button", { name: /^Done/ }).click();
+  await goStep(page, "Price");
   await expect(page.getByText("Time to make one", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Show profit" }).click();
-  await expect(page.getByTestId("breakdown").getByTestId("materials")).toHaveText("7.11"); // 2.66 + 4.45
+  await expect(page.getByTestId("materials")).toHaveText("7.11"); // 2.66 + 4.45
+  await save();
+  await expect(page.getByTestId("breakdown").getByTestId("materials")).toHaveText("7.11");
   await expect(page.getByTestId("breakdown").getByTestId("order-sheets")).toHaveCount(0);
 });
 
@@ -1111,30 +1101,25 @@ test("jute burlap bought by the roll: 25 cm a piece, an order, sales, and a pric
   await page.goto("/new");
   await page.getByRole("button", { name: "Enter it by hand" }).click();
   await page.getByLabel("Product name").fill("Rustic jute gift tag");
-  const tagSize = page.locator(".field").filter({ has: page.locator(".label", { hasText: /^Size$/ }) });
-  await tagSize.getByRole("button", { name: "Other", exact: true }).click();
-  await tagSize.getByLabel("Other paper size").fill("4x4");
-  await page.getByRole("button", { name: "+ Add a printed part" }).click();
-  const tag = page.getByTestId("printed-part").nth(0);
-  await tag.getByRole("button", { name: "Glossy paper 260gsm A4" }).click();
-  await tag.getByRole("button", { name: "1", exact: true }).click();
-  await tag.getByTestId("part-printer").getByRole("button", { name: "Photo printer A3" }).click();
-  await tag.getByRole("button", { name: "Full photo" }).click();
-  await tag.getByTestId("print-time").getByRole("button", { name: "2 min", exact: true }).click();
-  await page.getByRole("button", { name: "Jute burlap 5 cm", exact: true }).click();
-  const amount = page.getByTestId("component-amount");
-  await expect(amount.locator(".label")).toHaveText("Jute burlap 5 cm · in one piece");
+  await pickSize(page, "4x4", true);
+  await goStep(page, "Materials");
+  await pickPaper(page, "Glossy paper 260gsm A4", { sheets: 1, sides: 1, color: "color", printer: "Photo printer A3", coverage: "Full photo", minutes: 2 });
+  const amount = await openPart("Jute burlap 5 cm");
   await expect(amount.getByRole("group", { name: "Jute burlap 5 cm unit" }).getByRole("button", { name: "cm", exact: true })).toHaveAttribute("aria-pressed", "true");
   // nothing filled in for her: a length is never guessed
-  await expect(page.getByText("all answered")).toHaveCount(0);
+  await expect(amount.getByLabel("Jute burlap 5 cm amount")).toHaveValue("");
+  await expect(amount.getByTestId("component-amount")).toHaveClass(/ask/);
   await amount.getByLabel("Jute burlap 5 cm amount").fill("25");
   await expect(amount.getByTestId("amount-cost")).toHaveText("₱7.25 for one piece · 0.25 m of a 2 m roll");
-  await expect(page.getByText("all answered")).toBeVisible();
-  await page.getByRole("button", { name: "Looks right" }).click();
+  await amount.getByRole("button", { name: "Add · ₱7.25" }).click();
+  await expect(page.getByTestId("picked")).toContainText("2 picked · ₱14.36");
+  await goStep(page, "Price");
+  await expect(page.getByRole("button", { name: /^Answer: / })).toHaveCount(0);
   await page.getByRole("button", { name: "5 min", exact: true }).click();
   await page.getByLabel("Selling price").fill("25");
-  await page.getByRole("button", { name: "50", exact: true }).click();
-  await page.getByRole("button", { name: "Show profit" }).click();
+  await save();
+  await expect(page).toHaveURL(/\/products\/[^/]+$/);
+  await orderOf(50);
 
   const b = page.getByTestId("breakdown");
   // ₱58 ÷ 200 cm = ₱0.29 a cm, × 25 = ₱7.25; with the paper (2.66) and the ink (4.45)
@@ -1143,13 +1128,12 @@ test("jute burlap bought by the roll: 25 cm a piece, an order, sales, and a pric
   // 50 tags × 25 cm = 12.5 m: 7 rolls of 2 m
   await expect(b.getByTestId("order-use")).toHaveText("Jute burlap 5 cm: 12.5 m · 7 rolls of 2 m");
   const cost = await pesos(b.getByTestId("total-cost"));
-  await page.getByRole("button", { name: "Save product" }).click();
-  await expect(page).toHaveURL(/\/products\/[^/]+$/);
   const productUrl = page.url();
 
   // read back from the database: still 25 cm
-  await page.getByRole("button", { name: "Edit recipe" }).click();
-  const saved = page.getByTestId("component-amount");
+  await page.reload();
+  await page.getByTestId("edit-materials").click();
+  const saved = await openPart("Jute burlap 5 cm");
   await expect(saved.getByLabel("Jute burlap 5 cm amount")).toHaveValue("25");
   await expect(saved.getByRole("group", { name: "Jute burlap 5 cm unit" }).getByRole("button", { name: "cm", exact: true })).toHaveAttribute("aria-pressed", "true");
 
@@ -1194,23 +1178,21 @@ test("jute burlap bought by the roll: 25 cm a piece, an order, sales, and a pric
   await expect(page).toHaveURL(/\/materials/);
   await expect(page.locator(".item").filter({ hasText: "Jute burlap 5 cm" })).toContainText("2 in a pack for ₱116.00");
   await page.goto(productUrl);
-  await page.getByRole("button", { name: "Edit recipe" }).click();
-  const asked = page.getByTestId("component-amount");
-  await expect(asked).toHaveClass(/ask/);
-  await expect(asked.locator(".label")).toHaveText("Jute burlap 5 cm is now bought by the piece · how much goes into one piece?");
-  await asked.getByRole("button", { name: "More Jute burlap 5 cm quantity" }).click();
+  await page.getByTestId("edit-materials").click();
+  await expect(materialRow(page, "Jute burlap 5 cm")).toHaveAttribute("data-state", "ask");
+  const again = await openPart("Jute burlap 5 cm");
+  await expect(again.getByTestId("component-amount").locator(".label").first()).toHaveText("Jute burlap 5 cm is now bought by the piece · how much goes into one piece?");
+  await again.getByRole("button", { name: "More Jute burlap 5 cm quantity" }).click();
+  await again.getByRole("button", { name: "Done · ₱58.00" }).click();
   // answered: an ordinary counted item again, one to a tag
-  await expect(page.getByTestId("component-amount")).toHaveCount(0);
-  await expect(page.getByRole("group", { name: "Jute burlap 5 cm quantity" }).locator("output")).toHaveText("1");
-  await expect(page.getByText("all answered")).toBeVisible();
-  await page.getByRole("button", { name: "Looks right" }).click();
-  await page.getByRole("button", { name: "Show profit" }).click();
+  await expect(materialRow(page, "Jute burlap 5 cm").getByRole("group", { name: "Jute burlap 5 cm quantity" }).locator("output")).toHaveText("1");
+  await expect(page.getByTestId("picked")).not.toContainText("to answer");
+  await goStep(page, "Price");
+  await save();
+  await expect(page).toHaveURL(/\/products\/[^/]+$/);
   // ₱116 for a pack of 2: ₱58 each
   await expect(page.getByTestId("breakdown").getByText("Jute burlap 5 cm, 1 × 58.00")).toBeVisible();
   await expect(page.getByTestId("breakdown").getByTestId("order-use")).toHaveCount(0);
-  await page.getByRole("button", { name: "Save product" }).click();
-  await expect(page).toHaveURL(/\/products\/[^/]+$/);
-  await expect(page.getByTestId("breakdown").getByText("Jute burlap 5 cm, 1 × 58.00")).toBeVisible();
 });
 
 test("sign out and back in keeps everything", async () => {

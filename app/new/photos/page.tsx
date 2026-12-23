@@ -8,9 +8,9 @@ import { buildDraft, manualDraftWithPhotos } from "@/lib/ai/validate";
 import { uploadPhoto } from "@/lib/data";
 import { putDraft } from "@/lib/draft";
 import { captureFrame, resizeFile } from "@/lib/image";
+import { MAX_PHOTOS } from "@/lib/photos";
 import { newKey } from "@/lib/recipe";
 
-const MAX_PHOTOS = 6;
 const NEXT_HINT = ["the cover", "one inside page", "the binding", "the back", "any extras", "the packaging"];
 
 interface Shot {
@@ -131,7 +131,7 @@ function Scan() {
     } catch {
       next = manualDraftWithPhotos(library, productId, paths, "The photos could not be read right now, so enter the parts by hand.");
     }
-    putDraft(next);
+    putDraft({ ...next, meta: { ...next.meta, photosAdded: paths }, step: "product", touched: true });
     router.replace(`/edit/${productId}`);
   }
 

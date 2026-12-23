@@ -1,0 +1,23 @@
+/* The frame of the three steps: the tabs at the top and the bar at the bottom. */
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 0 16px 14px; }
+.steps button {
+  display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; padding: 0 4px;
+  border: 0; border-bottom: 3px solid var(--line); background: none; color: var(--ink-2); font-size: 15px; font-weight: 500;
+}
+.steps button[aria-current] { color: var(--ink); border-bottom-color: var(--cyan); font-weight: 700; }
+.steps button > span:first-child {
+  flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--k-tint); font-size: 13px; font-weight: 600;
+  display: flex; align-items: center; justify-content: center;
+}
+.steps button[aria-current] > span:first-child { background: var(--cyan); color: var(--on-accent); }
+.steps i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--y); border: 1.5px solid var(--y-ink); }
+
+.editor-bar { flex-wrap: wrap; }
+.editor-bar .error { flex: 1 0 100%; }
+.editor-bar .picked { flex-direction: column; gap: 0; padding: 4px 8px; font-size: 15px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.editor-bar .picked small { font-size: 13px; font-weight: 500; }
+.editor-bar .picked.asks { background: var(--y-tint); border-color: var(--y-ink); color: var(--y-ink); }
+
+@media (min-width: 900px) {
+  .steps { width: 100%; max-width: var(--narrow-w); margin: 0 auto; padding: 0 var(--gutter) 18px; }
+}

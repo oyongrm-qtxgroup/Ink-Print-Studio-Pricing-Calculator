@@ -1,0 +1,9 @@
+.price-left { list-style: none; margin: 0; }
+.price-left li { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.price-left li > span { min-width: 0; overflow-wrap: anywhere; }
+.price-left li > .btn { flex: none; }
+.price-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.price-choices .chip { justify-content: center; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.price-choices small { color: var(--ink-2); font-size: 14px; }
+.rows .r.price-materials { align-items: center; }
+.price-materials .link-btn { margin-left: 8px; }

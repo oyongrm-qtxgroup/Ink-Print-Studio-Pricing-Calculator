@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { marginLevel, percent } from "@/lib/calc";
 import type { LibraryFilter } from "@/lib/library";
 import { useApp } from "./AppProvider";
@@ -93,9 +93,13 @@ export function TopBar({
  * wide screen (laptop, desktop) it is a sidebar on the left with the badge.
  * desktopOnly: screens that have no tabs on a phone (a recipe, a product)
  * still get the sidebar on a wide screen.
+ * stays: asked before a link leaves the page; true keeps her here.
  */
-export function Tabs({ desktopOnly }: { desktopOnly?: boolean } = {}) {
+export function Tabs({ desktopOnly, stays }: { desktopOnly?: boolean; stays?: () => boolean } = {}) {
   const path = usePathname();
+  const onNavigate = (e: { preventDefault: () => void }) => {
+    if (stays?.()) e.preventDefault();
+  };
   const tabs: { href: string; label: string; icon: IconName; match: (p: string) => boolean }[] = [
     { href: "/", label: "Products", icon: "products", match: (p) => p === "/" || p.startsWith("/products") || p.startsWith("/bundles") },
     { href: "/ideas", label: "Ideas", icon: "bulb", match: (p) => p.startsWith("/ideas") },
@@ -106,12 +110,12 @@ export function Tabs({ desktopOnly }: { desktopOnly?: boolean } = {}) {
   ];
   return (
     <nav className={`tabs${desktopOnly ? " desktop-only" : ""}`} aria-label="Main">
-      <Link href="/" className="nav-brand">
+      <Link href="/" className="nav-brand" onNavigate={onNavigate}>
         <img src="/icons/badge-192.png" alt="" width={44} height={44} />
         <span>Ink Print Studio</span>
       </Link>
       {tabs.map((t) => (
-        <Link key={t.href} href={t.href} aria-current={t.match(path) ? "page" : undefined}>
+        <Link key={t.href} href={t.href} onNavigate={onNavigate} aria-current={t.match(path) ? "page" : undefined}>
           <Icon name={t.icon} strokeWidth={t.match(path) ? 2 : 1.75} />
           {t.label}
         </Link>
@@ -318,30 +322,86 @@ export function Stepper({
   );
 }
 
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+/**
+ * A form over the page: from the bottom on a phone, in the middle on a wide
+ * screen. Mount it to open it, unmount it to close it.
+ */
+export function Sheet({
+  title,
+  onClose,
+  children,
+  footer,
+  head,
+  toast,
+}: {
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+  /** Stays in view at the bottom while the content scrolls. */
+  footer?: React.ReactNode;
+  /** Shown instead of the title, which stays the sheet's accessible name. */
+  head?: React.ReactNode;
+  /** From useToast: the page's own messages cannot be tapped while a sheet is open. */
+  toast?: React.ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const pressedOutside = useRef(false);
+
+  // A layout effect, because its cleanup runs before the dialog leaves the page: only then does close() give the focus back.
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    const opener = document.activeElement as HTMLElement | null;
+    dialog.showModal();
     return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
+      dialog.close();
+      // When a sheet and the one over it go together, the upper one still blocks the focus at close().
+      queueMicrotask(() => {
+        if (document.activeElement === document.body) opener?.focus({ preventScroll: true });
+      });
     };
-  }, [onClose]);
+  }, []);
+
+  // React passes events of a sheet inside this one, and a file picker's own "cancel", up to here: only this dialog's count.
   return (
-    <div className="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="row" style={{ justifyContent: "space-between" }}>
-          <h2>{title}</h2>
-          <button type="button" className="link-btn" onClick={onClose}>
-            Close
-          </button>
-        </div>
-        {children}
+    <dialog
+      ref={ref}
+      className="sheet"
+      aria-label={title}
+      onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault();
+        onClose();
+      }}
+      onClose={(e) => {
+        // Closed by the browser itself (Android's Back), not by the cleanup above.
+        if (e.target === e.currentTarget && e.currentTarget.isConnected && !e.currentTarget.open) onClose();
+      }}
+      onPointerDown={(e) => {
+        pressedOutside.current = isOutside(e);
+      }}
+      // On click, not on release: closing on release would let the same tap land on the page behind.
+      onClick={(e) => {
+        if (pressedOutside.current && isOutside(e)) onClose();
+      }}
+    >
+      <div className="row sheet-head">
+        {head ?? <h2>{title}</h2>}
+        <button type="button" className="link-btn" onClick={onClose}>
+          Close
+        </button>
       </div>
-    </div>
+      <div className="sheet-body">{children}</div>
+      {toast && <div className="sheet-toast">{toast}</div>}
+      {footer && <div className="sheet-foot">{footer}</div>}
+    </dialog>
   );
+}
+
+/** On the backdrop. It belongs to the dialog, as its padding does, so the position decides. */
+function isOutside(e: React.MouseEvent<HTMLDialogElement>): boolean {
+  if (e.target !== e.currentTarget) return false;
+  const r = e.currentTarget.getBoundingClientRect();
+  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
 }
 
 export function ErrorText({ children }: { children: React.ReactNode }) {

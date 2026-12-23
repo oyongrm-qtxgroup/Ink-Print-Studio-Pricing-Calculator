@@ -5,6 +5,7 @@
 // Screenshots land in test-results/materials-shots (or SHOTS_DIR).
 import { expect, test, type BrowserContext, type Page, type Route } from "@playwright/test";
 import path from "node:path";
+import { goStep, materialRow, pickKind, pickPaper } from "./steps";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "https://mpdfqgspemvikddgnudn.supabase.co";
 const REF = new URL(SUPABASE_URL).hostname.split(".")[0];
@@ -220,23 +221,30 @@ test("materials by kind, with the price list's unpriced items to fill in", async
   await expect(paperSize.locator(".chips").getByRole("button")).toHaveText(["2R", "3R", "4R", "5R", "6R", "8R", "S8R", "10R", "11R", "12R"]);
   await expect(page.getByRole("button", { name: "ATM", exact: true })).toHaveCount(0);
 
-  // A product printed on the ATM-size PVC: the PVC and the magnetic sheet are sheets to print on, unpriced ones are nowhere
+  // A product printed on the ATM-size PVC. What has no price yet says so, and asks for one before it can be used.
   await page.goto("/new");
   await page.getByRole("button", { name: "Enter it by hand" }).click();
   await page.getByLabel("Product name").fill("PVC ID card");
-  // An ID card is ATM size: it opens on the ID sizes once its kind is picked
-  await page.getByRole("button", { name: "ID card", exact: true }).click();
-  const productSize = page.getByTestId("size-field");
-  await expect(productSize.getByRole("button", { name: "ID & cards" })).toHaveAttribute("aria-pressed", "true");
-  await productSize.getByRole("button", { name: "ATM", exact: true }).click();
-  await page.getByRole("button", { name: "+ Add a printed part" }).click();
-  const part = page.getByTestId("printed-part").nth(0);
-  await expect(part.getByRole("button", { name: "Magnetic Sheet", exact: true })).toBeVisible();
-  await expect(part.getByRole("button", { name: "RC Photo Paper", exact: true })).toHaveCount(0);
-  await part.getByRole("button", { name: "PVC Direct Print", exact: true }).click();
-  // Ink is worked out for the sheet's own size, so this per-side printer asks its ATM price once
-  await expect(page.getByText(/Ink price needed once · ATM full color on Epson L3210/)).toBeVisible();
-  const extras = page.getByRole("region", { name: "Binding and extras" });
-  await expect(extras.getByText("Keychain Ring")).toHaveCount(0);
+  // An ID card is ATM size: the sizes open on the ID ones once its kind is picked
+  await pickKind(page, "ID card");
+  await page.getByTestId("size-line").click();
+  const sizes = page.getByRole("dialog", { name: "Size" });
+  await expect(sizes.getByRole("button", { name: "ID & cards" })).toHaveAttribute("aria-pressed", "true");
+  await sizes.getByRole("button", { name: "ATM", exact: true }).click();
+  await sizes.getByRole("button", { name: "Done" }).click();
+
+  await goStep(page, "Materials");
+  await expect(materialRow(page, "Magnetic Sheet")).not.toContainText("Add price");
+  for (const name of ["RC Photo Paper", "Keychain Ring"]) await expect(materialRow(page, name)).toContainText("Add price");
+  await materialRow(page, "RC Photo Paper").getByRole("button").first().click();
+  const price = page.getByRole("dialog", { name: "Add a price · RC Photo Paper" });
+  await expect(price).toBeVisible();
+  await price.getByRole("button", { name: "Close" }).click();
   await shot(page, "5-product-pvc");
+  await pickPaper(page, "PVC Direct Print", { sheets: 1, sides: 1, color: "color", minutes: 1 });
+  await expect(page.getByTestId("picked")).toContainText("so far");
+  // Ink is worked out for the sheet's own size, so this per-side printer asks its ATM price once
+  await goStep(page, "Price");
+  await page.getByRole("button", { name: "Answer: Ink price for ATM color on Epson L3210" }).click();
+  await expect(page.getByRole("dialog").getByText(/ATM full color on Epson L3210/)).toBeVisible();
 });

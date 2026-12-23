@@ -200,13 +200,13 @@ export function buildDraft(
     return {
       product: fromTpl,
       meta: { source: "template", templateMatch: { id: match.id, name: match.name }, aiAlternative: aiProduct, photoCount: photos.length, dropped },
-      step: "parts",
+      step: "product",
     };
   }
   return {
     product: aiProduct,
     meta: { source: "ai", photoCount: photos.length, dropped, sizeOptions },
-    step: "parts",
+    step: "product",
   };
 }
 
@@ -230,7 +230,7 @@ export function manualDraftWithPhotos(lib: Library, productId: string, photos: s
       photos,
     },
     meta: { source: "manual", photoCount: photos.length, notice },
-    step: "parts",
+    step: "product",
   };
 }
 
