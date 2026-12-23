@@ -389,4 +389,6 @@ Decisions:
 | Mocked browser tests | Pass: 115 of 115 in Edge, 2 at a time (27 before) | Pass: 117 of 117 in Edge, 2 at a time (2 new, for the two fixes) |
 | `app.spec.ts` | Not run: it needs an empty database. A temporary copy on the faked database: 14 of 17 pass with every peso figure unchanged. Not covered there: creating the account, signing out and in, the look-alike pictures | Not run: no empty test project or Docker yet. The Linux screenshots wait for it too |
 | Final reviews | Code, React and security: nothing critical. 7 important points and 7 small ones fixed, then checked again; that check found 1 more important one, also fixed and checked | The two fixes: reviewed, nothing found |
-| Android phone | | To do on the test address, before publishing |
+| Android phone | | Not done: the owner chose to publish first |
+| Published | | 2026-12-23, pull request 8 (merge 74c200f), one commit. The live editor page has the three-step code and no longer the old page; before the merge it was the other way round. Not yet seen signed in |
+| Counts on the real data | | Not done: the Supabase sign-ins on this PC cannot see the shop project |
