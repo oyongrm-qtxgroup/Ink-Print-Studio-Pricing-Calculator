@@ -399,6 +399,47 @@ test("leaving by the sidebar during a save does not come back to the product", a
   await expect(page).toHaveURL(/\/orders$/);
 });
 
+test("saved product: the sidebar asks before losing changes, and only then", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  const fake = await openSaved(context, page, { photos: [FIRST] });
+  const orders = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Orders" });
+  const asked: string[] = [];
+  page.on("dialog", (d) => asked.push(d.message()));
+
+  // Nothing changed: no question.
+  await editProduct(page);
+  await orders.click();
+  await expect(page).toHaveURL(/\/orders$/);
+  expect(asked).toEqual([]);
+  // Changed on another device meanwhile: the editor does not open an old copy that a Save would put back.
+  fake.db.products[0].selling_price = 420;
+  await page.goto("/edit/cal");
+  await goStep(page, "Price");
+  await expect(page.getByRole("textbox", { name: "Selling price" })).toHaveValue("420");
+
+  await page.goto("/products/cal");
+  await editProduct(page);
+  await nameBox(page).fill("Changed");
+  await addPhoto(page);
+  await expect(page.getByText("Photo added.")).toBeVisible();
+  const no = answer(page, false);
+  await orders.click();
+  expect(await no).toBe("Leave without saving your changes?");
+  await on(page, "Product");
+  await expect(nameBox(page)).toHaveValue("Changed");
+
+  const yes = answer(page, true);
+  await orders.click();
+  await yes;
+  await expect(page).toHaveURL(/\/orders$/);
+  expect(asked).toHaveLength(2);
+  // As after Back: the photo added meanwhile does not stay behind, and the product is as it was saved.
+  await expect.poll(() => fake.removed.length).toBe(1);
+  expect(savedPhotos(fake)).toEqual([FIRST]);
+  await page.goto("/edit/cal");
+  await expect(nameBox(page)).toHaveValue("Wall calendar A3");
+});
+
 test("leaving by the sidebar while a photo is added asks first", async ({ context, page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
   const fake = await openApp(context, page, calendarShop());

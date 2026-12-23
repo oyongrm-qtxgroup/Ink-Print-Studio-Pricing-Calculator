@@ -110,6 +110,15 @@ function Editor() {
 
   /** She stays, for the photo that leaving now would lose. */
   const staysForPhoto = () => photosBusy && !window.confirm("A photo is still being added. Leave without it?");
+  /** The same, for all her changes to a saved product. */
+  const staysHere = () => (existing && (draft.touched || photosBusy) ? !window.confirm("Leave without saving your changes?") : staysForPhoto());
+  /** She leaves a saved product as it was. */
+  const discard = () => {
+    // The product may already hold them, after a save whose answer was lost.
+    void removeUnusedPhotos(sb, id, draft.meta.photosAdded ?? []);
+    phase.current = "done";
+    dropDraft(id, userId);
+  };
 
   function goTo({ go }: Left) {
     if ("step" in go) {
@@ -138,13 +147,8 @@ function Editor() {
       goStep(STEPS[at - 1].step);
       return;
     }
-    if (existing) {
-      if ((draft.touched || photosBusy) && !window.confirm("Leave without saving your changes?")) return;
-      // The product may already hold them, after a save whose answer was lost.
-      void removeUnusedPhotos(sb, id, draft.meta.photosAdded ?? []);
-      phase.current = "done";
-      dropDraft(id, userId);
-    } else if (staysForPhoto()) return;
+    if (staysHere()) return;
+    if (existing) discard();
     leave(existing ? toProduct : () => router.replace("/"));
   };
   const leave = useBack(back);
@@ -316,7 +320,16 @@ function Editor() {
           />
         </Sheet>
       )}
-      <Tabs desktopOnly stays={staysForPhoto} />
+      <Tabs
+        desktopOnly
+        stays={() => {
+          // A save that runs goes on without her.
+          if (phase.current !== "idle") return false;
+          if (staysHere()) return true;
+          if (existing) discard();
+          return false;
+        }}
+      />
     </div>
   );
 }
