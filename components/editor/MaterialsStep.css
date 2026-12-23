@@ -1,0 +1,59 @@
+/* --bar-h is the height of the search and pills, kept by MaterialsStep; --step-top is for a page whose own header stays in view. */
+.mat-step { --bar-top: var(--step-top, 0px); display: flex; flex-direction: column; gap: 14px; }
+.mat-bar {
+  position: sticky; top: var(--bar-top); z-index: 5; margin: 0 -16px; padding: 4px 0 8px;
+  background: var(--surface); display: flex; flex-direction: column; gap: 8px;
+}
+.mat-bar .mat-search, .mat-bar .mat-picking { margin: 0 16px; }
+.mat-bar .mat-search { min-height: 50px; padding-right: 4px; }
+.mat-search input[type="search"] { appearance: none; -webkit-appearance: none; }
+.mat-search input::-webkit-search-cancel-button { display: none; }
+.mat-search button { padding: 0 12px; }
+.mat-bar .mat-picking { flex-direction: row; align-items: center; justify-content: space-between; padding: 4px 6px 4px 14px; }
+.mat-picking > span { min-width: 0; overflow-wrap: anywhere; }
+.mat-picking > button { flex: none; padding: 0 10px; }
+
+.mat-list { display: flex; flex-direction: column; gap: 14px; scroll-margin-top: calc(var(--bar-top) + var(--bar-h, 120px)); }
+.mat-head {
+  position: sticky; top: calc(var(--bar-top) + var(--bar-h, 120px)); z-index: 4; padding: 6px 0;
+  background: var(--surface); display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700;
+}
+.mat-list ul { list-style: none; margin: 0 -10px; padding: 0; }
+
+/* A row keeps its place in every state. Only a long answer makes it a line taller, as nothing is cut off. */
+.mat-row {
+  position: relative; border-bottom: 1px solid var(--line);
+}
+.mat-row[data-state="on"] { background: var(--cyan-tint); }
+.mat-row[data-state="ask"] { background: color-mix(in srgb, var(--warn-tint) 55%, transparent); }
+.mat-main {
+  width: 100%; min-height: 68px; padding: 10px 100px 10px 10px; border: 0; background: none; text-align: left;
+  display: flex; flex-direction: column; justify-content: center;
+  /* Tabbing to a row never leaves it under the pills or the bottom bar. */
+  scroll-margin: calc(var(--bar-h, 120px) + 52px) 0 100px;
+}
+.mat-row.counted .mat-main { padding-right: 148px; }
+.mat-main:focus-visible, .mat-row .stepper button:focus-visible { outline-offset: -3px; }
+.mat-main b { font-weight: 600; overflow-wrap: anywhere; }
+.mat-main small {
+  max-width: 100%; color: var(--ink-2); font-size: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.mat-row[data-state="on"] .mat-main small { color: var(--ink); }
+.mat-row[data-state="ask"] .mat-main small, .mat-row[data-state="ask"] .mat-end { color: var(--warn); font-weight: 600; }
+.mat-end {
+  position: absolute; right: 10px; top: 0; bottom: 0; display: flex; align-items: center;
+  color: var(--cyan); font-size: 15px; font-weight: 600;
+}
+.mat-count { position: absolute; right: 6px; top: 0; bottom: 0; display: flex; align-items: center; }
+.mat-count .stepper button { width: 44px; min-height: 44px; }
+.mat-count .stepper output { min-width: 40px; width: 40px; font-size: 17px; }
+.mat-list .mat-add { align-self: flex-start; min-height: 48px; max-width: 100%; text-align: left; overflow-wrap: anywhere; }
+@media (hover: hover) { .mat-main:hover b { color: var(--cyan); } }
+
+@media (min-width: 900px) {
+  /* The color bar stays at the top of the window. */
+  .mat-step { --bar-top: var(--step-top, 5px); }
+  .mat-bar { margin: 0; }
+  .mat-bar .mat-search, .mat-bar .mat-picking { margin: 0; }
+  .mat-bar .filter-strip { padding: 2px 0; }
+}

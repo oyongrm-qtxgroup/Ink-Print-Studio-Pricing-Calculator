@@ -3,9 +3,11 @@
 // so the screen can ask for it with a tap instead of guessing.
 import {
   costBreakdown,
+  partBreakdown,
   perSheetOf,
   priceResult,
   shopOverheadPerMinute,
+  sumMoney,
   unitPrice,
   wearPerMonth,
   wearPerSide,
@@ -138,12 +140,6 @@ function isPrinter(lib: Pick<Library, "machines">, id: string | null | undefined
   return !!id && lib.machines.some((m) => m.id === id && m.kind === "printer");
 }
 
-/** The printer a new printed part starts on: the last printed part's, else her only printer. */
-export function defaultPrinterFor(product: Pick<Product, "parts">, lib: Pick<Library, "machines">): string | null {
-  const last = [...product.parts].reverse().find((p) => p.kind === "printed" && isPrinter(lib, p.printer_id));
-  return last?.printer_id ?? onlyPrinter(lib);
-}
-
 /**
  * Brings a product saved or drafted before each printed part had its own printer
  * up to date. Runs every time a product is priced or opened, and changes nothing
@@ -157,7 +153,10 @@ export function defaultPrinterFor(product: Pick<Product, "parts">, lib: Pick<Lib
  *
  * The database migration 20261201060000_printer_per_part applies the same rules.
  */
-export function normalizeProduct(product: Product, lib: Pick<Library, "machines">): Product {
+export function normalizeProduct<T extends Pick<Product, "parts"> & Partial<Pick<Product, "printer_id">>>(
+  product: T,
+  lib: Pick<Library, "machines">,
+): T {
   let changed = false;
   let parts = product.parts.map((p) => {
     if (p.printer_id === undefined) {
@@ -168,9 +167,10 @@ export function normalizeProduct(product: Product, lib: Pick<Library, "machines"
   });
 
   const printed = parts.filter((p) => p.kind === "printed");
-  if (printed.length > 0 && printed.every((p) => p.printer_id == null) && isPrinter(lib, product.printer_id)) {
+  const own = product.printer_id;
+  if (printed.length > 0 && printed.every((p) => p.printer_id == null) && isPrinter(lib, own)) {
     changed = true;
-    parts = parts.map((p) => (p.kind === "printed" ? { ...p, printer_id: product.printer_id } : p));
+    parts = parts.map((p) => (p.kind === "printed" ? { ...p, printer_id: own } : p));
   }
 
   for (const stray of parts.filter((p) => p.kind === "machine" && isPrinter(lib, p.machine_id))) {
@@ -227,6 +227,81 @@ export function sheetYield(product: Pick<Product, "parts">): number {
   if (printed.length === 0) return 1;
   const n = piecesPerSheetOf(printed[0]);
   return printed.every((p) => piecesPerSheetOf(p) === n) ? n : 1;
+}
+
+/** Ink for one printed side from the library; undefined while something it needs is missing. */
+function inkFor(part: Part, printer: Machine, material: Material, lib: Library): { cost: number; note?: string } | undefined {
+  if (!part.color_mode || !material.paper_size) return undefined;
+  if (printer.ink_mode !== "bottles") {
+    const r = findInkRate(lib.inkRates, printer.id, material.paper_size, part.color_mode);
+    return r && { cost: Number(r.cost_per_side) };
+  }
+  const area = sheetAreaInA4(material.paper_size);
+  const ppm = inkPricePerMl(inksOf(lib, printer.id), part.color_mode);
+  if (area === null || ppm === null || !part.coverage) return undefined;
+  return {
+    cost: inkCostPerSide({ mlFullA4: mlFullA4(lib), coverage: part.coverage, areaInA4: area, pricePerMl: ppm }),
+    note: `${COVERAGE_LABEL[part.coverage].toLowerCase()}, ${material.paper_size}`,
+  };
+}
+
+/** One printed or component part priced from the library; null for a machine part or while it cannot be priced. */
+export function partCostInput(part: Part, lib: Library): PartCost | null {
+  if (part.kind === "machine") return null;
+  const material = lib.materials.find((m) => m.id === part.material_id);
+  if (!material) return null;
+
+  if (part.kind === "printed") {
+    const printer = printersOf(lib).find((m) => m.id === part.printer_id);
+    if (!printer || part.sheets == null || part.sides == null) return null;
+    const ink = inkFor(part, printer, material, lib);
+    if (!ink) return null;
+    const per = piecesPerSheetOf(part);
+    return {
+      kind: "printed",
+      label: part.label,
+      sheets: Number(part.sheets),
+      spoilage: Number(part.spoilage ?? 0),
+      sides: part.sides,
+      paperUnitPrice: materialUnitPrice(material),
+      inkCostPerSide: ink.cost,
+      ...(ink.note ? { inkNote: ink.note } : {}),
+      printerId: printer.id,
+      printerLabel: printer.name,
+      wearPerSide: printerWear(printer),
+      ...(per > 1 ? { piecesPerSheet: per } : {}),
+    };
+  }
+
+  // The amount is in the part's unit (25 cm), priced from what the pack is counted in (a 2 m roll).
+  const use = partUnitOf(part, material);
+  if (use === null || part.quantity == null) return null;
+  return {
+    kind: "component",
+    label: part.label,
+    quantity: Number(part.quantity),
+    unitPrice: partUnitPrice(material, use),
+    category: material.category,
+    ...(isCounted(use) ? {} : { unit: UNIT_INFO[use].short }),
+  };
+}
+
+/** Peso cost of one part for one piece; null when partCostInput has none. */
+export function partCost(part: Part, lib: Library): number | null {
+  const input = partCostInput(part, lib);
+  return input && partBreakdown(input).total;
+}
+
+/** The materials of the parts that have a price yet; complete when every printed and component part has one. */
+export function materialsSoFar(
+  product: Pick<Product, "parts"> & Partial<Product>,
+  lib: Library,
+): { total: number; complete: boolean } {
+  const costs = normalizeProduct(product, lib)
+    .parts.filter((p) => p.kind !== "machine")
+    .map((p) => partCost(p, lib));
+  const known = costs.filter((c): c is number => c !== null);
+  return { total: sumMoney(known), complete: known.length === costs.length };
 }
 
 /** Everything still needed before a cost can be worked out (price included). */
@@ -296,27 +371,16 @@ function resolve(raw: Product, lib: Library): { input: CostInput | null; missing
       const per = piecesPerSheetOf(part);
       if (printer) runs(printer, part.minutes == null ? null : Number(part.minutes) / per, i);
 
-      let inkCost: number | undefined;
-      let inkNote: string | undefined;
       if (printer?.ink_mode === "bottles") {
-        const printerInks = inksOf(lib, printer.id);
-        if (printerInks.length === 0) noInks.add(printer.id);
+        if (inksOf(lib, printer.id).length === 0) noInks.add(printer.id);
         if (part.coverage == null) missing.push({ type: "part_coverage", part: i });
-        const area = material?.paper_size ? sheetAreaInA4(material.paper_size) : null;
-        if (material?.paper_size && area === null) {
+        if (material?.paper_size && sheetAreaInA4(material.paper_size) === null) {
           const gap = areaGaps.get(material.id) ?? { type: "paper_area" as const, materialId: material.id, paperSize: material.paper_size, parts: [] };
           gap.parts.push(i);
           areaGaps.set(material.id, gap);
         }
-        const ppm = part.color_mode ? inkPricePerMl(printerInks, part.color_mode) : null;
-        if (area !== null && ppm !== null && part.coverage) {
-          inkCost = inkCostPerSide({ mlFullA4: mlFullA4(lib), coverage: part.coverage, areaInA4: area, pricePerMl: ppm });
-          inkNote = `${COVERAGE_LABEL[part.coverage].toLowerCase()}, ${material!.paper_size}`;
-        }
       } else if (printer && material?.paper_size && part.color_mode) {
-        const r = findInkRate(lib.inkRates, printer.id, material.paper_size, part.color_mode);
-        if (r) inkCost = Number(r.cost_per_side);
-        else {
+        if (!findInkRate(lib.inkRates, printer.id, material.paper_size, part.color_mode)) {
           const k = `${printer.id}|${norm(material.paper_size)}|${part.color_mode}`;
           const gap = inkGaps.get(k) ?? {
             type: "ink_rate" as const,
@@ -329,38 +393,13 @@ function resolve(raw: Product, lib: Library): { input: CostInput | null; missing
           inkGaps.set(k, gap);
         }
       }
-      if (printer && material && part.sheets != null && part.sides != null && inkCost !== undefined) {
-        parts.push({
-          kind: "printed",
-          label: part.label,
-          sheets: Number(part.sheets),
-          spoilage: Number(part.spoilage ?? 0),
-          sides: part.sides,
-          paperUnitPrice: materialUnitPrice(material),
-          inkCostPerSide: inkCost,
-          ...(inkNote ? { inkNote } : {}),
-          printerId: printer.id,
-          printerLabel: printer.name,
-          wearPerSide: printerWear(printer),
-          ...(per > 1 ? { piecesPerSheet: per } : {}),
-        });
-      }
     } else {
       if (part.quantity == null) missing.push({ type: "part_quantity", part: i });
-      // The amount is in the part's unit (25 cm), priced from what the pack is counted in (a 2 m roll).
-      const use = material ? partUnitOf(part, material) : null;
-      if (material && use === null) missing.push({ type: "part_unit", part: i });
-      if (material && use !== null && part.quantity != null) {
-        parts.push({
-          kind: "component",
-          label: part.label,
-          quantity: Number(part.quantity),
-          unitPrice: partUnitPrice(material, use),
-          category: material.category,
-          ...(isCounted(use) ? {} : { unit: UNIT_INFO[use].short }),
-        });
-      }
+      if (material && partUnitOf(part, material) === null) missing.push({ type: "part_unit", part: i });
     }
+
+    const cost = partCostInput(part, lib);
+    if (cost) parts.push(cost);
   });
 
   missing.push(...inkGaps.values());

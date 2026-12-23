@@ -14,6 +14,8 @@ export default defineConfig({
   reporter: [["list"]],
   use: {
     baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3100",
+    // msedge or chrome runs an installed browser when Playwright's own is not there.
+    channel: process.env.E2E_CHANNEL,
     // Phone width, as she will use it.
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 1,

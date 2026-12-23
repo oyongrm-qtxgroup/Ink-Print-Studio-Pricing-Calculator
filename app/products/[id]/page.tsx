@@ -5,14 +5,43 @@ import { useEffect, useRef, useState } from "react";
 import { useReady } from "@/components/AppProvider";
 import { Breakdown } from "@/components/Breakdown";
 import { Fab } from "@/components/Fab";
+import { Icon } from "@/components/icons";
 import { OrderSheet } from "@/components/OrderSheet";
+import { PhotoStrip } from "@/components/PhotoStrip";
+import { useToast } from "@/components/Toast";
 import { ErrorText, Screen, TopBar, Tabs } from "@/components/ui";
 import { bundlesWith, inBundlesMessage } from "@/lib/bundles";
 import type { Delivery } from "@/lib/calc";
-import { deleteProduct, signedPhotoUrls, updateProductFields } from "@/lib/data";
-import { putDraft } from "@/lib/draft";
+import { deleteProduct, removeUnusedPhotos, savePhotos, updateProductFields } from "@/lib/data";
+import { dropDraft, putDraft, type Step } from "@/lib/draft";
+import { PhotosChangedError, unusedPhotos } from "@/lib/photos";
 import { costProduct, newKey } from "@/lib/recipe";
 import { fromTemplate } from "@/lib/recipe";
+
+type Fields = Parameters<typeof updateProductFields>[2];
+
+/** The three ways into the editor, each opening on its own step. */
+const EDITS: { step: Step; label: string }[] = [
+  { step: "product", label: "Name, kind and size" },
+  { step: "materials", label: "Materials" },
+  { step: "price", label: "Time and price" },
+];
+
+/**
+ * Each product's saves run one after another: a photo change writes the whole
+ * product, so it must not cross another save. Kept here and not in the page,
+ * because a save goes on when she leaves, and she can be back before it ends.
+ */
+const turns = new Map<string, Promise<void>>();
+
+function inTurn(id: string, work: () => Promise<void>): Promise<void> {
+  const done = (turns.get(id) ?? Promise.resolve()).then(work);
+  turns.set(
+    id,
+    done.catch(() => {}),
+  );
+  return done;
+}
 
 export default function ProductPage() {
   return (
@@ -28,15 +57,17 @@ function ProductView() {
   const router = useRouter();
   const saved = products.find((p) => p.id === id);
   const [local, setLocal] = useState(saved);
-  const [urls, setUrls] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [logging, setLogging] = useState(false);
+  const [photosBusy, setPhotosBusy] = useState(false);
+  const { toast, say } = useToast();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Changes made here that are not saved yet. */
+  const pending = useRef<Fields>({});
+  /** The files the last photo change took off the product. */
+  const takenOff = useRef<string[]>([]);
 
-  useEffect(() => setLocal(saved), [saved]);
-  useEffect(() => {
-    if (saved?.photos.length) void signedPhotoUrls(sb, saved.photos).then(setUrls);
-  }, [sb, saved?.photos]);
+  useEffect(() => setLocal(saved && { ...saved, ...pending.current }), [saved]);
 
   if (!local) {
     return (
@@ -54,17 +85,56 @@ function ProductView() {
   // Bundles it is in: listed here, and it cannot be deleted until it is taken out of them.
   const inBundles = bundlesWith(product.id, bundles ?? []);
 
-  function persist(fields: Parameters<typeof updateProductFields>[2]) {
+  function persist(fields: Fields) {
     setLocal((p) => (p ? { ...p, ...fields } : p));
+    pending.current = { ...pending.current, ...fields };
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(async () => {
+    timer.current = setTimeout(() => void inTurn(product.id, async () => ((await savePending()) ? reload() : undefined)), 400);
+  }
+
+  /** What could not be saved stays pending, and on screen, for the next save. */
+  async function savePending(): Promise<boolean> {
+    const fields = pending.current;
+    if (Object.keys(fields).length === 0) return false;
+    try {
+      await updateProductFields(sb, product.id, fields);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save.");
+      return false;
+    }
+    setError(null);
+    // Keep what she changed again while this was being saved.
+    pending.current = Object.fromEntries(Object.entries(pending.current).filter(([k, v]) => v !== fields[k as keyof Fields]));
+    return true;
+  }
+
+  /** Checked against what is saved by now, so a photo still in use is never removed. */
+  const removeUnused = (files: string[]) => void inTurn(product.id, () => removeUnusedPhotos(sb, product.id, files));
+
+  const changePhotos = (next: string[], undoTo: string[]) =>
+    inTurn(product.id, async () => {
+      await savePending();
       try {
-        await updateProductFields(sb, product.id, fields);
-        await reload();
+        await savePhotos(sb, library, product.id, next, undoTo);
+        // One left open in the editor (the browser's Forward opens it again) still has the old photos.
+        dropDraft(product.id);
+        setLocal((p) => (p ? { ...p, photos: next } : p));
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Could not save.");
+        // Try again may still need the files of the change before, and of this one unless it is refused for good.
+        takenOff.current = [];
+        if (e instanceof PhotosChangedError) removeUnused(unusedPhotos(next, [], undoTo));
+        throw e;
+      } finally {
+        await reload();
       }
-    }, 400);
+      // Last, right before this change's own message: until then the one on screen belongs to the change before.
+      takenOff.current = unusedPhotos(undoTo, [], next);
+    });
+
+  /** A photo change's message. Once it is gone without Undo, so are the files the change took off. */
+  function sayPhotos(text: string, undo?: () => void) {
+    const files = takenOff.current;
+    say(text, undo, () => removeUnused(files));
   }
 
   return (
@@ -80,11 +150,7 @@ function ProductView() {
         }
       />
       <div className="body">
-        {product.photos.length > 0 && (
-          <div className="photos-strip" aria-label="Photos">
-            {product.photos.map((path) => (urls[path] ? <img key={path} src={urls[path]} alt="" /> : null))}
-          </div>
-        )}
+        <PhotoStrip productId={product.id} photos={product.photos} onChange={changePhotos} onAdded={() => {}} onBusy={setPhotosBusy} say={sayPhotos} />
         {cost ? (
           <Breakdown
             product={product}
@@ -95,7 +161,7 @@ function ProductView() {
         ) : (
           <div className="notice warn">
             <b>Some answers are needed again.</b>
-            <span>A material, printer or ink price this product used was changed or removed. Open the recipe to pick a new one.</span>
+            <span>A material, printer or ink price this product used was changed or removed. Tap Time and price below to see what is left to answer.</span>
           </div>
         )}
         <label className="row" style={{ minHeight: 48 }}>
@@ -120,33 +186,41 @@ function ProductView() {
           </p>
         )}
         <ErrorText>{error}</ErrorText>
-        <div className="btn-row">
-          <button
-            className="btn ghost"
-            type="button"
-            onClick={() => {
-              putDraft({ product: structuredClone(product), meta: { source: "edit" }, step: "parts" });
-              router.push(`/edit/${product.id}`);
-            }}
-          >
-            Edit recipe
-          </button>
-          <button
-            className="btn ghost"
-            type="button"
-            onClick={() => {
-              const copy = fromTemplate(product, newKey());
-              copy.name = `${product.name} (copy)`;
-              putDraft({ product: copy, meta: { source: "template", templateMatch: { id: product.id, name: product.name } }, step: "parts" });
-              router.push(`/edit/${copy.id}`);
-            }}
-          >
-            Duplicate
-          </button>
-        </div>
+        {/* Not while photos are being saved: the editor would start from, and save, the list before them. */}
+        <section className="list edit-rows" aria-label="Edit">
+          {EDITS.map(({ step, label }) => (
+            <button
+              key={step}
+              className="item two"
+              type="button"
+              disabled={photosBusy}
+              data-testid={`edit-${step}`}
+              onClick={() => {
+                putDraft({ product: structuredClone(product), meta: { source: "edit", fromProduct: true }, step });
+                router.push(`/edit/${product.id}`);
+              }}
+            >
+              <span className="nm">{label}</span>
+              <Icon name="back" size={18} />
+            </button>
+          ))}
+        </section>
+        <button
+          className="btn ghost"
+          type="button"
+          onClick={() => {
+            const copy = fromTemplate(product, newKey());
+            copy.name = `${product.name} (copy)`;
+            putDraft({ product: copy, meta: { source: "template", templateMatch: { id: product.id, name: product.name } }, step: "product" });
+            router.push(`/edit/${copy.id}`);
+          }}
+        >
+          Duplicate
+        </button>
         <button
           className="btn quiet"
           type="button"
+          disabled={photosBusy}
           style={{ color: "var(--bad)" }}
           onClick={async () => {
             const blocked = inBundlesMessage(product.name, inBundles);
@@ -168,6 +242,7 @@ function ProductView() {
         </button>
       </div>
       <Fab label="Log an order" onClick={() => setLogging(true)} noTabs />
+      {toast}
       {logging && <OrderSheet startWith={saved} onClose={() => setLogging(false)} />}
       <Tabs desktopOnly />
     </div>

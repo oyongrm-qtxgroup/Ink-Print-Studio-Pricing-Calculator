@@ -2,15 +2,16 @@ import { describe, expect, it } from "vitest";
 import { orderSheets, percent } from "./calc";
 import {
   costProduct,
-  defaultPrinterFor,
   emptyProduct,
   fromTemplate,
   machinesWearPerMonth,
+  materialsSoFar,
   missingFor,
   newMachinePart,
   newPart,
   newComponentPart,
   normalizeProduct,
+  partCost,
   orderUse,
   partUnitOf,
   pickComponentMaterial,
@@ -515,17 +516,6 @@ describe("normalizeProduct brings old products and drafts up to date", () => {
   });
 });
 
-describe("the printer a new printed part starts on", () => {
-  it("copies the last printed part's printer", () => {
-    expect(defaultPrinterFor(mixed, twoPrinterLib)).toBe("photo");
-  });
-
-  it("picks her only printer, or none when she has several", () => {
-    expect(defaultPrinterFor(emptyProduct("x"), lib)).toBe("tank");
-    expect(defaultPrinterFor(emptyProduct("x"), twoPrinterLib)).toBeNull();
-  });
-});
-
 // Gift tags, four 4x4 photos to a glossy A4, on a bottle-ink printer.
 const canon: Machine = {
   id: "canon",
@@ -845,5 +835,30 @@ describe("what an order uses of each material", () => {
     const product = { parts: [c("burlap", null, "cm"), c("rope", 1, "piece"), c("gone", 5, "cm"), c("eyelet", 2)] };
     expect(orderUse(10, product, { materials }).map((r) => r.materialId)).toEqual(["eyelet"]);
     expect(orderUse(0, { parts: [c("burlap", 25, "cm")] }, { materials })).toEqual([]);
+  });
+});
+
+describe("what one part costs", () => {
+  const [cover, insidePages] = calendar.parts;
+  const laminatorPart = newMachinePart({ id: "lam", name: "A3 laminator" });
+
+  it("prices a printed part and has no price for an unanswered or machine part", () => {
+    expect(partCost(cover, lib)).toBe(13.2); // 9.00 + 4.20
+    expect(partCost(insidePages, lib)).toBe(134.9); // 13 × 6.50 + 12 × 4.20
+    expect(partCost({ ...cover, sides: null }, lib)).toBeNull();
+    expect(partCost(laminatorPart, lib)).toBeNull();
+  });
+
+  it("adds up the materials so far, without her time or price", () => {
+    expect(materialsSoFar(calendar, lib)).toEqual({ total: 173.1, complete: true });
+    expect(materialsSoFar(calendar, lib).total).toBe(costProduct(calendar, lib).cost!.materials);
+    expect(materialsSoFar({ parts: [cover, { ...insidePages, material_id: null }] }, lib)).toEqual({ total: 13.2, complete: false });
+    expect(materialsSoFar({ ...calendar, minutes_per_piece: null, selling_price: null }, lib).complete).toBe(true);
+    expect(materialsSoFar({ parts: [laminatorPart] }, lib)).toEqual({ total: 0, complete: true });
+  });
+
+  it("uses the product's printer for a product saved before parts had their own", () => {
+    const old: Product = { ...calendar, parts: calendar.parts.map((p) => ({ ...p, printer_id: null })) };
+    expect(materialsSoFar(old, lib)).toEqual({ total: 173.1, complete: true });
   });
 });

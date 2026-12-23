@@ -176,7 +176,7 @@ export function MaterialForm({
 }: {
   initial?: Partial<Material>;
   fixedCategory?: Category;
-  onSaved: (m: Material) => void;
+  onSaved: (m: Material) => void | Promise<void>;
   submitLabel?: string;
   /** How many products use it, to say what changing its measure does. */
   usedIn?: number;
@@ -233,7 +233,8 @@ export function MaterialForm({
         // Left out until the database keeps units, so saving works before its update.
         ...(unitsReady ? { unit: packUnit } : {}),
       });
-      onSaved(m);
+      // The button stays off until the screen has it.
+      await onSaved(m);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save.");
     } finally {
@@ -545,7 +546,7 @@ export function MachineForm({
   /** Leave out the Printer kind: printers are added on a printed part instead. */
   noPrinter?: boolean;
   suggestSize?: string | null;
-  onSaved: (m: Machine) => void;
+  onSaved: (m: Machine) => void | Promise<void>;
   submitLabel?: string;
 }) {
   const { sb, library } = useApp();
@@ -635,7 +636,8 @@ export function MachineForm({
           });
         }
       }
-      onSaved(m);
+      // The button stays off until the screen has it.
+      await onSaved(m);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save.");
     } finally {

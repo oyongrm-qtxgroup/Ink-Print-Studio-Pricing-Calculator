@@ -1,7 +1,8 @@
 // Reads and writes against Supabase. Row level security limits every query
 // to the signed-in user's own rows, so no user_id filters are needed here.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { piecesPerSheetOf } from "./recipe";
+import { photosToSave, unusedPhotos } from "./photos";
+import { normalizeProduct, piecesPerSheetOf } from "./recipe";
 import { isUnit, toUnit } from "./units";
 import {
   isSheet,
@@ -186,6 +187,12 @@ export async function loadProducts(sb: SupabaseClient): Promise<Product[]> {
   return (rows as unknown as ProductRow[]).map(toProduct);
 }
 
+/** One product as it is saved right now, or null when it is gone. */
+export async function loadProduct(sb: SupabaseClient, id: string): Promise<Product | null> {
+  const rows = check(await sb.from("products").select(PRODUCT_SELECT).eq("id", id)) as unknown as ProductRow[];
+  return rows.length ? toProduct(rows[0]) : null;
+}
+
 export async function saveProduct(sb: SupabaseClient, p: Product): Promise<void> {
   const payload = {
     id: p.id,
@@ -222,6 +229,18 @@ export async function saveProduct(sb: SupabaseClient, p: Product): Promise<void>
     })),
   };
   check(await sb.rpc("save_product", { p: payload }));
+}
+
+/**
+ * Changes only a saved product's photos: the rest is taken fresh, so a recipe changed on another device stays.
+ * basedOn is the list the change started from: when that is no longer the saved one, nothing is overwritten.
+ */
+export async function savePhotos(sb: SupabaseClient, lib: Library, id: string, photos: string[], basedOn: string[]): Promise<void> {
+  const fresh = await loadProduct(sb, id);
+  if (!fresh) throw new Error("This product is not in your list any more.");
+  const list = photosToSave(photos, basedOn, fresh.photos);
+  if (list === fresh.photos) return;
+  await saveProduct(sb, { ...normalizeProduct(fresh, lib), photos: list });
 }
 
 /** Small updates from the breakdown screen (template flag, order). */
@@ -330,6 +349,27 @@ export async function deleteInkRate(sb: SupabaseClient, id: string): Promise<voi
 export async function uploadPhoto(sb: SupabaseClient, path: string, blob: Blob): Promise<void> {
   const { error } = await sb.storage.from(PHOTO_BUCKET).upload(path, blob, { contentType: blob.type || "image/jpeg", upsert: true });
   if (error) throw new Error(error.message);
+}
+
+/** Never throws: a file left behind in storage does no harm. */
+export async function removePhotoFiles(sb: SupabaseClient, paths: string[]): Promise<void> {
+  if (paths.length === 0) return;
+  try {
+    await sb.storage.from(PHOTO_BUCKET).remove(paths);
+  } catch {
+    // left behind
+  }
+}
+
+/** Removes those of these files that the product, as it is saved right now, does not use. Never throws. */
+export async function removeUnusedPhotos(sb: SupabaseClient, productId: string, files: string[]): Promise<void> {
+  if (files.length === 0) return;
+  try {
+    const now = await loadProduct(sb, productId);
+    await removePhotoFiles(sb, unusedPhotos(files, [], now?.photos ?? []));
+  } catch {
+    // Not sure what is in use: the files stay, which does no harm.
+  }
 }
 
 export async function signedPhotoUrls(sb: SupabaseClient, paths: string[]): Promise<Record<string, string>> {

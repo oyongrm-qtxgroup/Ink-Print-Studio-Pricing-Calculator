@@ -1,0 +1,11 @@
+/* The folded line of the paper sheet: printer, printing time and spoiled sheets in words. */
+.part-fold {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  width: 100%; min-height: 48px; padding: 10px 14px; text-align: left;
+  border: 1.5px solid var(--line-strong); border-radius: 12px; background: var(--surface); color: var(--ink);
+}
+.part-fold > span { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.part-fold .icon { color: var(--ink-2); transform: rotate(-90deg); }
+.part-fold[aria-expanded="true"] .icon { transform: rotate(90deg); }
+/* Folded while its printer or time is still to be answered; the words say which. */
+.part-fold.open-question { border: 1.5px dashed var(--warn-line); background: color-mix(in srgb, var(--warn-tint) 55%, transparent); }

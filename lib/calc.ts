@@ -221,55 +221,64 @@ export function perSheetOf(n: number | null | undefined): number {
   return Number.isInteger(v) && v > 1 ? v : 1;
 }
 
+/** One part's lines and total for one piece. */
+export function partBreakdown(part: PartCost): PartBreakdown {
+  if (part.kind === "printed") {
+    // Several pieces on one sheet share its paper, ink and printer wear.
+    const per = perSheetOf(part.piecesPerSheet);
+    const paperSheets = part.sheets + part.spoilage;
+    const sides = part.sheets * part.sides;
+    const spoiledNote = part.spoilage > 0 ? ` (${qty(part.sheets)} + ${qty(part.spoilage)} spoiled)` : "";
+    const inkNote = part.inkNote ? ` (${part.inkNote})` : "";
+    const shareNote = per > 1 ? ` ÷ ${per} pieces` : "";
+    const lines: Line[] = [
+      {
+        label: "Paper",
+        detail: `${qty(paperSheets)} ${plural(paperSheets, "sheet", "sheets")}${shareNote} × ${rate(part.paperUnitPrice)}${spoiledNote}`,
+        amount: round2((paperSheets * part.paperUnitPrice) / per),
+      },
+      {
+        label: "Ink",
+        detail: `${qty(sides)} ${plural(sides, "side", "sides")}${shareNote} × ${rate(part.inkCostPerSide)}${inkNote}`,
+        amount: round2((sides * part.inkCostPerSide) / per),
+      },
+    ];
+    return {
+      label: part.label,
+      kind: part.kind,
+      category: "paper",
+      lines,
+      total: sumMoney(lines.map((l) => l.amount)),
+      ...(per > 1 ? { shared: { piecesPerSheet: per, sheets: part.sheets, paperSheets, paperUnitPrice: part.paperUnitPrice } } : {}),
+    };
+  }
+  const line: Line = {
+    label: part.label,
+    detail: `${qty(part.quantity)}${part.unit ? ` ${part.unit}` : ""} × ${rate(part.unitPrice)}`,
+    amount: round2(part.quantity * part.unitPrice),
+  };
+  return { label: part.label, kind: part.kind, category: part.category, lines: [line], total: line.amount };
+}
+
 export function costBreakdown(input: CostInput): CostBreakdown {
   let printedSides = 0;
 
   // Printed sides per printer, in the order the printers first appear.
   const byPrinter = new Map<string, { label: string; sides: number; wearPerSide: number }>();
 
-  const parts: PartBreakdown[] = input.parts.map((part) => {
-    if (part.kind === "printed") {
-      // Several pieces on one sheet share its paper, ink and printer wear.
-      const per = perSheetOf(part.piecesPerSheet);
-      const paperSheets = part.sheets + part.spoilage;
-      const sides = part.sheets * part.sides;
-      printedSides += sides / per;
-      const key = part.printerId ?? "";
-      const pr = byPrinter.get(key) ?? { label: part.printerLabel ?? "Printer", sides: 0, wearPerSide: part.wearPerSide ?? 0 };
-      pr.sides += sides / per;
-      byPrinter.set(key, pr);
-      const spoiledNote = part.spoilage > 0 ? ` (${qty(part.sheets)} + ${qty(part.spoilage)} spoiled)` : "";
-      const inkNote = part.inkNote ? ` (${part.inkNote})` : "";
-      const shareNote = per > 1 ? ` ÷ ${per} pieces` : "";
-      const lines: Line[] = [
-        {
-          label: "Paper",
-          detail: `${qty(paperSheets)} ${plural(paperSheets, "sheet", "sheets")}${shareNote} × ${rate(part.paperUnitPrice)}${spoiledNote}`,
-          amount: round2((paperSheets * part.paperUnitPrice) / per),
-        },
-        {
-          label: "Ink",
-          detail: `${qty(sides)} ${plural(sides, "side", "sides")}${shareNote} × ${rate(part.inkCostPerSide)}${inkNote}`,
-          amount: round2((sides * part.inkCostPerSide) / per),
-        },
-      ];
-      return {
-        label: part.label,
-        kind: part.kind,
-        category: "paper",
-        lines,
-        total: sumMoney(lines.map((l) => l.amount)),
-        ...(per > 1 ? { shared: { piecesPerSheet: per, sheets: part.sheets, paperSheets, paperUnitPrice: part.paperUnitPrice } } : {}),
-      };
-    }
-    const line: Line = {
-      label: part.label,
-      detail: `${qty(part.quantity)}${part.unit ? ` ${part.unit}` : ""} × ${rate(part.unitPrice)}`,
-      amount: round2(part.quantity * part.unitPrice),
-    };
-    return { label: part.label, kind: part.kind, category: part.category, lines: [line], total: line.amount };
-  });
+  for (const part of input.parts) {
+    if (part.kind !== "printed") continue;
+    // Several pieces on one sheet share its printer wear.
+    const per = perSheetOf(part.piecesPerSheet);
+    const sides = part.sheets * part.sides;
+    printedSides += sides / per;
+    const key = part.printerId ?? "";
+    const pr = byPrinter.get(key) ?? { label: part.printerLabel ?? "Printer", sides: 0, wearPerSide: part.wearPerSide ?? 0 };
+    pr.sides += sides / per;
+    byPrinter.set(key, pr);
+  }
 
+  const parts = input.parts.map(partBreakdown);
   const materials = sumMoney(parts.map((p) => p.total));
   const shopPerMinute = shopOverheadPerMinute(input.monthlyOverhead, input.hoursPerMonth);
 

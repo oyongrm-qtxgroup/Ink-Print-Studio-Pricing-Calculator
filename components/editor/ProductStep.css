@@ -1,0 +1,9 @@
+.pick-line {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 56px; padding: 8px 14px;
+  border: 1.5px solid var(--line-strong); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; text-align: left;
+}
+.pick-line > span { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.pick-line > b { flex: none; color: var(--cyan); font-weight: 600; }
+.pick-line em { margin-right: 6px; color: var(--magenta); font-size: 11px; font-style: normal; font-weight: 700; letter-spacing: 0.04em; }
+.pick-line.ai { border-color: var(--magenta); background: var(--magenta-tint); }
+.pick-line.unsure { border-style: dashed; border-color: var(--warn-line); background: color-mix(in srgb, var(--warn-tint) 55%, transparent); }
