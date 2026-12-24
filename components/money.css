@@ -1,0 +1,52 @@
+/* Orders and Sales in color. */
+
+/* The counting figure is drawn over the final one, which holds its place. */
+.tally { display: inline-block; position: relative; font-variant-numeric: tabular-nums; -webkit-text-fill-color: transparent; }
+.tally::before {
+  content: attr(data-n);
+  content: attr(data-n) / ""; /* not read out */
+  position: absolute; left: 0; top: 0; white-space: nowrap; -webkit-text-fill-color: currentColor;
+}
+
+/* ---------- order rows ---------- */
+/* Clipped sideways, so the landing stamp cannot widen the page. */
+.item.tiled.order-row { grid-template-columns: 56px minmax(0, 1fr) auto; gap: 12px; padding: 12px 0; overflow-x: clip; }
+.order-row small { overflow-wrap: anywhere; }
+.order-row img { display: block; border-radius: 14px; }
+.order-row .price { display: flex; flex-direction: column; align-items: flex-end; }
+.order-row .price .pill { margin-top: 6px; }
+.order-row .stamp { display: block; margin: 8px 2px 0 0; transform: rotate(-7deg); }
+.order-row .stamp > span {
+  display: block; padding: 1px 8px; border: 2px solid var(--good); border-radius: 5px; color: var(--good);
+  font-family: var(--display); font-size: 13px; font-weight: 800;
+}
+
+.paid-note { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 14px; background: var(--good-tint); font-size: 15px; }
+.paid-note .cat { flex: none; }
+
+/* ---------- sales chart: the logo's blue and magenta, 3:1 or more on the light and the dark page ---------- */
+.month-chart .mc-plot { margin-top: 54px; }
+figure.month-chart .mc-col .mc-bar { --bar: #4493D6; flex: none; background: var(--bar); }
+figure.month-chart .mc-col[data-best] .mc-bar { --bar: #E9048C; }
+figure.month-chart .mc-col[data-active] .mc-bar { background: color-mix(in srgb, var(--bar) 70%, var(--ink)); }
+.mc-parol { position: absolute; left: calc(50% - 15px); width: 30px; pointer-events: none; }
+
+/* ---------- figure tiles (Sales only: the idea page has .kpis too) ---------- */
+.money-kpis .kpi b { font-family: var(--display); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* shortcut: sized for six figures at 390px; seven would need a smaller size. */
+@media (max-width: 899.98px) {
+  .money-kpis .kpi b { font-size: clamp(19px, 5.6vw, 23px); }
+}
+.money-kpis .kpi.sales { background: #0E4F77; color: #FFFFFF; }
+.money-kpis .kpi.profit { background: #187545; color: #FFFFFF; }
+.money-kpis .kpi.sales > span, .money-kpis .kpi.sales small, .money-kpis .kpi.profit > span, .money-kpis .kpi.profit small { color: #FFFFFF; }
+.money-kpis .kpi.due { background: var(--warn-tint); }
+
+/* ---------- most popular ---------- */
+.popular.sellers li { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 12px; align-items: center; }
+.sellers img { display: block; border-radius: 12px; }
+.sellers li > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* The figure stays whole and the name wraps: .row > * would let the figure shrink under its own text. */
+.sellers .num { flex: none; white-space: nowrap; }
+.sellers b { overflow-wrap: anywhere; }
+.sellers .meter { height: 10px; background: var(--k-tint); }

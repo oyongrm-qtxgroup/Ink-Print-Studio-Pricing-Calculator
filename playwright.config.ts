@@ -21,6 +21,8 @@ export default defineConfig({
     deviceScaleFactor: 1,
     isMobile: true,
     hasTouch: true,
+    // Steady screens. A test about movement turns it on with page.emulateMedia.
+    contextOptions: { reducedMotion: "reduce" },
     trace: "off",
     launchOptions: proxy ? { proxy: { server: proxy, bypass: "localhost,127.0.0.1" } } : undefined,
   },

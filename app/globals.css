@@ -846,7 +846,6 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
 .g-hers { --g: var(--k); --g-tint: var(--k-tint); --g-ink: var(--k); }
 
 .btn .cost { font-weight: 500; font-size: 14px; opacity: 0.85; }
-.tile.ideas { background: var(--y-tint); color: var(--y-ink); width: 48px; height: 48px; }
 
 /* Ask card */
 .ask-card { border: 1.5px solid var(--line); border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 14px; background: var(--surface); }
@@ -855,12 +854,6 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
 
 /* Coming-up season cards */
 .season-cards { display: grid; gap: 12px; }
-.season-card {
-  display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 12px; border-radius: 16px;
-  border: 1.5px solid var(--line); border-left: 6px solid var(--g); color: inherit; text-decoration: none; background: var(--surface);
-}
-.season-card .season-name { font-family: var(--display); font-size: 19px; font-weight: 700; display: block; }
-.season-card small { color: var(--ink-2); font-size: 14px; }
 .countdown { display: flex; align-items: baseline; gap: 6px; }
 .countdown b { font-family: var(--display); font-size: 34px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 .countdown span { color: var(--ink-2); font-size: 14px; }

@@ -1,0 +1,51 @@
+/* The day's place on top of each tab, and the drawings. Wins over globals.css by
+   naming two classes, not by its place in the file order. */
+.scene { height: 100%; overflow: hidden; }
+.cat { display: block; flex: none; overflow: visible; }
+.picture { display: block; max-width: 100%; }
+.picture svg { display: block; width: 100%; height: auto; overflow: visible; }
+
+.place-btn {
+  position: absolute; right: 14px; top: 16px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; background: #17191DD9; color: #FFFFFF;
+}
+/* Inside the button: around it, the ring would be lost on the picture. */
+.place-btn:focus-visible { outline-color: #FFFFFF; outline-offset: -5px; }
+.placed .place-words h1 { overflow-wrap: anywhere; }
+.placed .place-words .aside { display: block; margin-top: 5px; font-size: 15px; font-weight: 500; }
+
+/* ---------- phone and tablet: the title on the picture, the page over its lower edge ---------- */
+@media (max-width: 899.98px) {
+  /* The words are in the flow, so a large text size makes the header grow. Under them: room for the page's edge and the cat's hint. */
+  .top.placed { position: relative; display: block; min-height: 236px; padding: 20px 76px 84px 16px; background: var(--place-ground); }
+  .place-view { position: absolute; inset: 0; }
+  /* The glow is the sky's own color: it only shows where a large text size takes the words over the picture. */
+  .place-words {
+    position: relative; z-index: 1; color: var(--place-ink); pointer-events: none;
+    text-shadow: 0 0 3px var(--place-ground), 0 0 3px var(--place-ground), 0 0 6px var(--place-ground), 0 0 6px var(--place-ground), 0 0 12px var(--place-ground), 0 0 12px var(--place-ground);
+  }
+  .placed .place-words h1 { font-size: 32px; }
+  .placed .place-words .aside { color: var(--place-soft); white-space: normal; }
+  /* No overflow: hidden here, the pill rows are sticky. */
+  .top.placed + .body { position: relative; margin-top: -20px; padding-top: 18px; border-radius: 22px 22px 0 0; background: var(--surface); }
+}
+/* Here the picture is wider than it was drawn, and its shapes rise behind the words. */
+@media (min-width: 440px) and (max-width: 599.98px) {
+  .place-view .scene::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(var(--place-ground) 25%, transparent 80%);
+  }
+}
+@media (min-width: 600px) and (max-width: 899.98px) {
+  .top.placed { min-height: 340px; }
+}
+
+/* ---------- laptop: the title and buttons on the left, the picture as a card ---------- */
+@media (min-width: 900px) {
+  .top.placed { gap: 24px; }
+  .place-words { flex: 1 1 0; min-width: 260px; }
+  .placed .top-action { margin-top: 18px; }
+  .placed .top-action .btn.small { width: fit-content; }
+  .placed .top-action .btn-row { flex-wrap: wrap; }
+  .place-view { position: relative; flex: 0 1 390px; min-width: 260px; height: 236px; border-radius: 22px; overflow: hidden; }
+}

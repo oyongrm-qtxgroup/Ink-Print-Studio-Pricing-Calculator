@@ -2,12 +2,13 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { useReady } from "@/components/AppProvider";
+import { Count } from "@/components/Count";
 import { ExpensesNotLoaded, ExpensesSide, type ExpenseFilter } from "@/components/Expenses";
 import { ExpenseSheet } from "@/components/ExpenseSheet";
 import { Fab } from "@/components/Fab";
 import { Icon } from "@/components/icons";
 import { OrderSheet } from "@/components/OrderSheet";
-import { OrdersNotReady, plural, UnpaidNote } from "@/components/Orders";
+import { OrdersNotReady, plural, soldThing, UnpaidNote } from "@/components/Orders";
 import { SalesChart } from "@/components/SalesChart";
 import { useToast } from "@/components/Toast";
 import { Screen, Tabs, Tile, TopBar } from "@/components/ui";
@@ -32,7 +33,12 @@ import {
   monthKey,
   type Period,
 } from "@/lib/sales";
+import { thingUrl } from "@/lib/things";
 import type { Expense } from "@/lib/types";
+import "@/components/money.css";
+
+/** The logo's colors, taken in turn by the most popular bars. */
+const BARS = ["#7A339B", "#4493D6", "#E9048C", "#F58616", "#FACD07"];
 
 export default function SalesPage() {
   return (
@@ -43,7 +49,7 @@ export default function SalesPage() {
 }
 
 function Sales() {
-  const { sb, orders, expenses, expensesError, reload } = useReady();
+  const { sb, products, orders, expenses, expensesError, reload } = useReady();
   const [period, setPeriod] = useState<Period>("year");
   const [logging, setLogging] = useState(false);
   const [side, setSide] = useState<"sales" | "expenses">("sales");
@@ -99,6 +105,7 @@ function Sales() {
   return (
     <div className="app has-tabs has-fab">
       <TopBar
+        place
         title="Sales"
         aside={spending ? expenses && plural(expenses.length, "expense", "expenses") : plural(orders.length, "order", "orders")}
         action={
@@ -155,7 +162,9 @@ function Sales() {
               <h2 className="section-title" id="by-month">
                 Sales by month
               </h2>
-              <p className="help">What was sold in each of the last 12 months, paid or not. Tap a month for what was collected, its profit and orders.</p>
+              <p className="help">
+                {series.some((m) => m.revenue > 0) && "The parol hangs over your best month. "}What was sold in each of the last 12 months, paid or not. Tap a month for what was collected, its profit and orders.
+              </p>
               <SalesChart points={series} />
               <details className="table-view">
                 <summary>Show the months as a table</summary>
@@ -209,10 +218,12 @@ function Sales() {
 
             <PeriodPills period={period} onPick={setPeriod} />
 
-            <section className="kpis" aria-label={`Totals, ${PERIOD_LABEL[period].toLowerCase()}`}>
-              <div className="kpi" style={{ gridArea: "sales" }}>
+            <section className="kpis money-kpis" aria-label={`Totals, ${PERIOD_LABEL[period].toLowerCase()}`}>
+              <div className="kpi sales al-rise" style={{ gridArea: "sales", animationDelay: "0s" }}>
                 <span>Sales</span>
-                <b data-testid="kpi-sales">{peso(t.revenue)}</b>
+                <b data-testid="kpi-sales">
+                  <Count value={t.revenue} format={peso} />
+                </b>
                 {period === "month" && (
                   <small data-testid="kpi-change">
                     {mom.change === 0
@@ -221,37 +232,47 @@ function Sales() {
                   </small>
                 )}
               </div>
-              <div className="kpi" style={{ gridArea: "profit" }}>
+              <div className="kpi profit al-rise" style={{ gridArea: "profit", animationDelay: "0.05s" }}>
                 <span>Profit</span>
-                <b data-testid="kpi-profit">{peso(t.profit)}</b>
+                <b data-testid="kpi-profit">
+                  <Count value={t.profit} format={peso} />
+                </b>
                 <small>{t.margin === null ? "no costs yet" : `${percent(t.margin)} margin`}</small>
               </div>
-              <div className="kpi" style={{ gridArea: "collected" }}>
+              <div className="kpi al-rise" style={{ gridArea: "collected", animationDelay: "0.1s" }}>
                 <span>Collected</span>
-                <b data-testid="kpi-collected">{peso(t.collected)}</b>
+                <b data-testid="kpi-collected">
+                  <Count value={t.collected} format={peso} />
+                </b>
                 <small data-testid="kpi-collected-note">{t.revenue > 0 ? `${percent(t.collected / t.revenue)} of sales` : "no sales yet"}</small>
               </div>
-              <div className="kpi" style={{ gridArea: "owed" }}>
+              <div className={`kpi al-rise${t.owed > 0 ? " due" : ""}`} style={{ gridArea: "owed", animationDelay: "0.15s" }}>
                 <span>Still owed</span>
                 <b data-testid="kpi-owed" style={t.owed > 0 ? { color: "var(--warn)" } : undefined}>
-                  {peso(t.owed)}
+                  <Count value={t.owed} format={peso} />
                 </b>
                 <small data-testid="kpi-owed-note">
                   {t.owedOrders > 0 ? `from ${plural(t.owedOrders, "order", "orders")}` : t.orders > 0 ? "all paid" : "nothing owed"}
                 </small>
               </div>
-              <div className="kpi" style={{ gridArea: "orders" }}>
+              <div className="kpi al-rise" style={{ gridArea: "orders", animationDelay: "0.2s" }}>
                 <span>Orders</span>
-                <b data-testid="kpi-orders">{t.orders}</b>
+                <b data-testid="kpi-orders">
+                  <Count value={t.orders} format={String} />
+                </b>
               </div>
-              <div className="kpi" style={{ gridArea: "pieces" }}>
+              <div className="kpi al-rise" style={{ gridArea: "pieces", animationDelay: "0.25s" }}>
                 <span>Pieces sold</span>
-                <b data-testid="kpi-pieces">{t.pieces}</b>
+                <b data-testid="kpi-pieces">
+                  <Count value={t.pieces} format={String} />
+                </b>
               </div>
               {t.designFees > 0 && (
-                <div className="kpi" style={{ gridColumn: "1 / -1" }}>
+                <div className="kpi al-rise" style={{ gridColumn: "1 / -1", animationDelay: "0.3s" }}>
                   <span>Design fees</span>
-                  <b data-testid="kpi-design">{peso(t.designFees)}</b>
+                  <b data-testid="kpi-design">
+                    <Count value={t.designFees} format={peso} />
+                  </b>
                   <small data-testid="kpi-design-note">from {plural(t.designOrders, "order", "orders")}, counted in sales and profit</small>
                 </div>
               )}
@@ -282,23 +303,29 @@ function Sales() {
               {popular.length === 0 ? (
                 <p className="help">No orders in this period.</p>
               ) : (
-                <ol className="popular" data-testid="popular">
-                  {popular.map((p) => (
+                <ol className="popular sellers" data-testid="popular">
+                  {popular.map((p, i) => (
                     <li key={p.key} data-testid={p.bundle ? "popular-bundle" : undefined}>
-                      <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
-                        <b>
-                          {p.name}
-                          {p.bundle && <span className="tag">Bundle</span>}
-                        </b>
-                        <span className="num">{p.bundle ? plural(p.sold, "bundle", "bundles") : plural(p.pieces, "piece", "pieces")}</span>
+                      <img src={thingUrl(soldThing(p.bundle, p.productId, p.name, products))} alt="" width={48} height={48} />
+                      <div>
+                        <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+                          <b>
+                            {p.name}
+                            {p.bundle && <span className="tag">Bundle</span>}
+                          </b>
+                          <span className="num">{p.bundle ? plural(p.sold, "bundle", "bundles") : plural(p.pieces, "piece", "pieces")}</span>
+                        </div>
+                        <span className="meter" aria-hidden="true">
+                          <i
+                            className="al-fill"
+                            style={{ width: `${topPieces > 0 ? (p.pieces / topPieces) * 100 : 0}%`, background: BARS[i % BARS.length], animationDelay: `${0.2 + i * 0.1}s` }}
+                          />
+                        </span>
+                        <small>
+                          {p.bundle ? `${plural(p.pieces, "piece", "pieces")} inside, ` : ""}
+                          {peso(p.revenue)} in sales, {percent(p.share)} of pieces sold
+                        </small>
                       </div>
-                      <span className="meter" aria-hidden="true">
-                        <i style={{ width: `${topPieces > 0 ? (p.pieces / topPieces) * 100 : 0}%` }} />
-                      </span>
-                      <small>
-                        {p.bundle ? `${plural(p.pieces, "piece", "pieces")} inside, ` : ""}
-                        {peso(p.revenue)} in sales, {percent(p.share)} of pieces sold
-                      </small>
                     </li>
                   ))}
                 </ol>

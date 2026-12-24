@@ -6,7 +6,9 @@ import { useReady } from "@/components/AppProvider";
 import { Fab } from "@/components/Fab";
 import { COLOR_LABEL, inkSwatch } from "@/components/forms";
 import { CATEGORY_ICON, MACHINE_ICON } from "@/components/icons";
+import { Picture } from "@/components/scene/Drawing";
 import { Screen, Swatch, Tabs, Tile, TopBar } from "@/components/ui";
+import "@/components/lists.css";
 import { money, peso, rate, shopOverheadPerMinute } from "@/lib/calc";
 import { pricePerMl } from "@/lib/ink";
 import { CATEGORY_ORDER, FILTER_LABEL, libraryGroups, materialsHref, parseFilter, withFilter, type LibraryFilter } from "@/lib/library";
@@ -52,6 +54,7 @@ function Materials() {
   return (
     <div className={`app has-tabs${addMaterial || addMachine ? " has-fab" : ""}`}>
       <TopBar
+        place
         title="Materials"
         aside="prices used everywhere"
         action={
@@ -71,31 +74,34 @@ function Materials() {
           )
         }
       />
-      <div className="filter-bar">
-        <div className="filter-strip" role="group" aria-label="Show" ref={strip}>
-          {groups.map((g) => (
-            <button
-              key={g.key}
-              type="button"
-              className="chip"
-              aria-pressed={filter === g.key}
-              onClick={() => router.replace(materialsHref(g.key), { scroll: false })}
-            >
-              <Swatch kind={g.key} />
-              {g.label}{" "}
-              <span className="count">{g.count}</span>
-            </button>
-          ))}
-        </div>
-      </div>
       <div className="body">
+        <div className="filter-bar period-bar">
+          <div className="filter-strip" role="group" aria-label="Show" ref={strip}>
+            {groups.map((g) => (
+              <button
+                key={g.key}
+                type="button"
+                className="chip"
+                aria-pressed={filter === g.key}
+                onClick={() => router.replace(materialsHref(g.key), { scroll: false })}
+              >
+                <Swatch kind={g.key} />
+                {g.label}{" "}
+                <span className="count">{g.count}</span>
+              </button>
+            ))}
+          </div>
+        </div>
         {toPrice.length > 0 && (filter === "all" || toPrice.some((t) => t.category === filter)) && (
-          <p className="help" data-testid="to-price-note">
-            {(() => {
-              const n = filter === "all" ? toPrice.length : toPrice.filter((t) => t.category === filter).length;
-              return `${n} ${n === 1 ? "material is" : "materials are"} waiting for a price. Tap one to add its pack price; products can use it once it has one.`;
-            })()}
-          </p>
+          <div className="to-price-note help" data-testid="to-price-note">
+            <Picture art="waiting" width={84} />
+            <p>
+              {(() => {
+                const n = filter === "all" ? toPrice.length : toPrice.filter((t) => t.category === filter).length;
+                return `${n} ${n === 1 ? "material is" : "materials are"} waiting for a price. Tap one to add its pack price; products can use it once it has one.`;
+              })()}
+            </p>
+          </div>
         )}
 
         <div className="sections">

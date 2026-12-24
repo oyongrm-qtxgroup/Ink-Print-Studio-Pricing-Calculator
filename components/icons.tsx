@@ -54,6 +54,12 @@ const PATHS = {
       <circle cx="12" cy="13" r="4" />
     </>
   ),
+  picture: (
+    <>
+      <path d="M3 5h18v14H3z" />
+      <path d="M3 16l5-5 4 4 3-3 6 5M15.5 9h.01" />
+    </>
+  ),
   // kinds of material
   paper: (
     <>
@@ -146,57 +152,7 @@ const PATHS = {
   ),
   wear: <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" />,
   power: <path d="M13 2L3 14h9l-1 8 10-12h-9z" />,
-  // products
-  calendar: (
-    <>
-      <rect x="4" y="5" width="16" height="16" rx="2" />
-      <path d="M4 10h16M9 3v4M15 3v4" />
-    </>
-  ),
-  sticker: (
-    <>
-      <path d="M15 21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v9z" />
-      <path d="M15 21v-3a3 3 0 0 1 3-3h3" />
-    </>
-  ),
-  invitation: (
-    <>
-      <rect x="3" y="6" width="18" height="13" rx="2" />
-      <path d="M3 8l9 6 9-6" />
-    </>
-  ),
-  card: (
-    <>
-      <path d="M12 4v16" />
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-    </>
-  ),
-  book: (
-    <>
-      <path d="M5 4h11a3 3 0 0 1 3 3v14H8a3 3 0 0 1-3-3z" />
-      <path d="M5 18a3 3 0 0 1 3-3h11" />
-    </>
-  ),
-  idcard: (
-    <>
-      <rect x="2" y="5" width="20" height="14" rx="2" />
-      <circle cx="8" cy="12" r="2.5" />
-      <path d="M13 10h5M13 14h4" />
-    </>
-  ),
-  magnet: (
-    <>
-      <path d="M5 3h4v8a3 3 0 0 0 6 0V3h4v8a7 7 0 0 1-14 0z" />
-      <path d="M5 7h4M15 7h4" />
-    </>
-  ),
-  keychain: (
-    <>
-      <circle cx="7" cy="7" r="4" />
-      <path d="M10 10l2 2" />
-      <path d="M12 12h7a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-5a2 2 0 0 1-2-2z" />
-    </>
-  ),
+  // photos and orders
   photo: (
     <>
       <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -283,32 +239,3 @@ export const MACHINE_ICON: Record<MachineKind, IconName> = {
   heat_press: "heat_press",
   other: "machine",
 };
-
-/** A glyph for a product, from its kind. */
-export function productIcon(type: string | null): IconName {
-  switch (type) {
-    case "Calendar":
-      return "calendar";
-    case "Sticker sheet":
-      return "sticker";
-    case "Invitation set":
-      return "invitation";
-    case "Greeting card":
-      return "card";
-    case "Planner":
-    case "Notebook":
-      return "book";
-    case "Photo print":
-    case "ID photo":
-      return "photo";
-    case "ID card":
-    case "Calling card":
-      return "idcard";
-    case "Ref magnet":
-      return "magnet";
-    case "Keychain":
-      return "keychain";
-    default:
-      return "paper";
-  }
-}

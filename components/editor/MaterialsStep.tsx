@@ -12,6 +12,7 @@ import { isCounted, UNIT_INFO } from "@/lib/units";
 import { useReady } from "../AppProvider";
 import { MachineForm, MaterialForm } from "../forms";
 import { Icon } from "../icons";
+import { Picture } from "../scene/Drawing";
 import { Chip, Sheet, Stepper, Swatch } from "../ui";
 import "./MaterialsStep.css";
 import { PartSheet } from "./PartSheets";
@@ -397,6 +398,7 @@ export function MaterialsStep({
         {TYPES.map((t) => section(t, FILTER_LABEL[t], shown.filter((i) => i.type === t)))}
         {shown.length === 0 && (
           <div className="stack" role="status">
+            {typed && <Picture art="lost" width={120} />}
             <p className="help">
               {typed ? `Nothing ${type === "all" ? "" : "here "}matches “${typed}”.` : `No ${noun}s here yet.`}
             </p>

@@ -36,6 +36,20 @@ end. On Materials it adds a material of the kind you are looking at, a machine
 on Machines, and on All it asks which (**New material** or **New machine**).
 On a laptop or desktop the same buttons sit in the header instead.
 
+**A new place every day.** The six tabs open on a drawing of a place, another one
+each morning: parol night, fiesta street, island sunset, kite morning, rainy day
+and the big press. The picture button in its corner opens **Today's place**: pick
+another one for today, turn off **A new place every day** to keep the one you
+picked, or turn off **Movement** to keep every picture still. A phone set to
+reduce motion keeps them still by itself. The choice is kept on that phone or
+laptop only. Tap the cat and it says how the shop is doing: what is still to be
+paid, how the month compares, the best earner, a product priced too low, the next
+season.
+
+**Small celebrations.** Logging an order prints a receipt at the bottom of the
+screen. **Mark as paid** on a saved order stamps it. When an order dated this
+month makes it the best month so far, the app says so, once.
+
 **First run.** A short setup asks for the value of an hour of your time, the
 shop overhead for a month and your working hours (and, optionally, the
 electricity rate from your bill), your first paper (pack price and sheets in the
@@ -473,6 +487,17 @@ change that alters the look shows up as a failed test with a diff. They are
 recorded on Linux and skipped elsewhere. After an intended change of look, run
 `npx playwright test --update-snapshots` on a fresh database, check the new
 images, and commit them.
+
+## Drawings
+
+The places, the cat, and the product and season pictures are drawn in
+`docs/plans/livelier-app/art.mjs`. After a change there, run
+`node docs/plans/livelier-app/export-art.mjs` from the project folder: it writes
+`components/art/` (each place is a file of its own, loaded only when it is shown)
+and the pictures in `public/icons/things` and `public/icons/seasons`. Do not edit
+those by hand. `lib/place.ts` picks the day's place, `lib/things.ts` the picture
+for a product. Movement is in `components/scene/alive.css`: every `al-` class
+stops with the Movement switch, off screen, and under reduced motion.
 
 ## App icon
 
