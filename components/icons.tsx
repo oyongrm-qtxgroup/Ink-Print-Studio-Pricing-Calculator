@@ -210,6 +210,28 @@ const PATHS = {
       <path d="M9 8h6M9 12h6" />
     </>
   ),
+  // expenses
+  truck: (
+    <>
+      <path d="M2 5h12v11H2zM14 9h4l4 4v3h-8" />
+      <circle cx="6" cy="18" r="2" />
+      <circle cx="18" cy="18" r="2" />
+    </>
+  ),
+  megaphone: <path d="M3 10v4h4l9 5V5l-9 5zM19 9.5a4 4 0 0 1 0 5" />,
+  dots: (
+    <>
+      <circle cx="5.5" cy="12" r="1" />
+      <circle cx="12" cy="12" r="1" />
+      <circle cx="18.5" cy="12" r="1" />
+    </>
+  ),
+  person: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" />
+    </>
+  ),
   // A bundle: three boxes stacked, sold as one.
   bundle: (
     <>

@@ -9,6 +9,7 @@ import {
   SHEET_CATEGORIES,
   type AiField,
   type Bundle,
+  type Expense,
   type Ink,
   type InkRate,
   type Library,
@@ -531,4 +532,54 @@ export async function saveBundle(sb: SupabaseClient, b: Bundle): Promise<void> {
 /** Orders that sold it keep their lines, under its name. */
 export async function deleteBundle(sb: SupabaseClient, id: string): Promise<void> {
   check(await sb.from("bundles").delete().eq("id", id));
+}
+
+// ---------------------------------------------------------------------------
+// Expenses
+// ---------------------------------------------------------------------------
+
+/**
+ * Every expense, or null when the database cannot store them yet: the app then
+ * shows nothing about them, so the app and the database update can go live in
+ * either order. The database sends at most 1000 rows at a time, so it is asked
+ * until every one is here: one left out would make money left too high.
+ */
+export async function loadExpenses(sb: SupabaseClient): Promise<Expense[] | null> {
+  const all: Expense[] = [];
+  for (;;) {
+    const res = await sb
+      .from("expenses")
+      .select("id,type,amount,spent_on,kind,note,paid_to,paid_with,created_at", { count: "exact" })
+      .order("spent_on", { ascending: false })
+      .order("id")
+      .range(all.length, all.length + 999);
+    if (isMissingTable(res.error)) return null;
+    const page = check(res) as Expense[];
+    all.push(...page.map((e) => ({ ...e, amount: Number(e.amount) })));
+    if (page.length === 0 || all.length >= (res.count ?? 0)) return all;
+  }
+}
+
+/**
+ * Logs an expense, or replaces the one with its id: trying again after a lost
+ * answer never logs it twice, and Undo puts a deleted one back as it was.
+ */
+export async function saveExpense(sb: SupabaseClient, e: Expense): Promise<void> {
+  const row = {
+    id: e.id,
+    type: e.type,
+    amount: e.amount,
+    spent_on: e.spent_on,
+    kind: e.type === "shop" ? e.kind : null,
+    note: e.note?.trim() || null,
+    paid_to: e.paid_to?.trim() || null,
+    paid_with: e.paid_with,
+    // Kept, so one brought back stays in its place in the list. A new one gets the database's own.
+    ...(e.created_at ? { created_at: e.created_at } : {}),
+  };
+  check(await sb.from("expenses").upsert(row, { onConflict: "id" }));
+}
+
+export async function deleteExpense(sb: SupabaseClient, id: string): Promise<void> {
+  check(await sb.from("expenses").delete().eq("id", id));
 }

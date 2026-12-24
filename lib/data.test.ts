@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
-import { isMissingTable, removePhotoFiles, removeUnusedPhotos, savePhotos, splitMaterials, toBundle, unitsReadyIn, type MaterialRow } from "./data";
+import { isMissingTable, loadExpenses, removePhotoFiles, removeUnusedPhotos, savePhotos, splitMaterials, toBundle, unitsReadyIn, type MaterialRow } from "./data";
 import { PhotosChangedError } from "./photos";
 import { isSheet, itemsOf, sheetsOf, type Library, type Material } from "./types";
 
@@ -224,5 +224,43 @@ describe("changing only a saved product's photos", () => {
   it("a photo file that cannot be removed is left, without an error", async () => {
     const sb = { storage: { from: () => ({ remove: () => Promise.reject(new Error("offline")) }) } } as unknown as SupabaseClient;
     await expect(removePhotoFiles(sb, ["a"])).resolves.toBeUndefined();
+  });
+});
+
+describe("expenses", () => {
+  /** Answers like the database: at most so many rows, however many were asked for, and how many there are. */
+  const database = (rows: { id: string; amount: string }[], error: { code: string; message: string } | null = null, most = 1000) => {
+    const asked: number[] = [];
+    const query = {
+      select: () => query,
+      order: () => query,
+      range: async (from: number, to: number) => {
+        asked.push(from);
+        return error ? { data: null, error } : { data: rows.slice(from, Math.min(to + 1, from + most)), count: rows.length, error: null };
+      },
+    };
+    return { sb: { from: () => query } as unknown as SupabaseClient, asked };
+  };
+  const rows = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `e${i}`, amount: "1.50" }));
+
+  it("reads every one, past the most the database sends at a time", async () => {
+    for (const [count, pages] of [[0, [0]], [3, [0]], [1000, [0]], [2300, [0, 1000, 2000]]] as [number, number[]][]) {
+      const { sb, asked } = database(rows(count));
+      const loaded = await loadExpenses(sb);
+      expect(loaded?.map((e) => e.id)).toEqual(rows(count).map((r) => r.id));
+      expect(asked).toEqual(pages);
+      expect(loaded?.every((e) => e.amount === 1.5)).toBe(true);
+    }
+  });
+
+  it("reads every one when the database sends fewer at a time than asked", async () => {
+    const { sb, asked } = database(rows(250), null, 100);
+    expect(await loadExpenses(sb)).toHaveLength(250);
+    expect(asked).toEqual([0, 100, 200]);
+  });
+
+  it("is null before the database update, and an error when they cannot be read", async () => {
+    expect(await loadExpenses(database([], { code: "PGRST205", message: "no table" }).sb)).toBeNull();
+    await expect(loadExpenses(database([], { code: "57014", message: "timeout" }).sb)).rejects.toThrow("timeout");
   });
 });

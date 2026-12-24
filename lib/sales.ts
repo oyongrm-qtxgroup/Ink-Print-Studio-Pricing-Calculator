@@ -188,15 +188,18 @@ export function summarize(orders: Order[]): Totals {
   };
 }
 
-/** Orders that fall in a period ending today. */
-export function inPeriod(orders: Order[], period: Period, today: string): Order[] {
-  if (period === "all") return orders;
+/** Whether a day falls in a period ending today: whole months, the same for orders and expenses. */
+export function dayInPeriod(date: string, period: Period, today: string): boolean {
+  if (period === "all") return true;
   const now = monthKey(today);
   const from = period === "month" ? now : addMonths(now, -11);
-  return orders.filter((o) => {
-    const k = monthKey(o.ordered_on);
-    return k >= from && k <= now;
-  });
+  const k = monthKey(date);
+  return k >= from && k <= now;
+}
+
+/** Orders that fall in a period ending today. */
+export function inPeriod(orders: Order[], period: Period, today: string): Order[] {
+  return orders.filter((o) => dayInPeriod(o.ordered_on, period, today));
 }
 
 export interface MonthPoint {
