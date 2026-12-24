@@ -665,6 +665,32 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
 .meter { display: block; height: 8px; border-radius: 999px; background: var(--cyan-tint); overflow: hidden; }
 .meter i { display: block; height: 100%; border-radius: 999px; background: var(--cyan); }
 
+/* ---------- expenses (the other side of Sales) ---------- */
+/* Holds the Sales / Expenses switch and the period pills. On a phone it is not a box, so the pills still stick to the top. */
+.money-head { display: contents; }
+.money-left { background: var(--paper); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.money-left .hero b { font-size: 40px; overflow-wrap: anywhere; }
+.money-left .muted { font-size: 15px; font-weight: 500; }
+.money-left .rows { gap: 7px; }
+.money-left .after-shop { border-top: 1px solid var(--line-strong); padding-top: 7px; font-weight: 600; }
+.meter.spent { background: var(--k-tint); }
+.expense-list .filter-strip { margin: 0 -16px; }
+/* As tall as the date beside it. */
+.expense-fields .input { min-height: 54px; }
+/* A message with Undo sits above the floating button here, not over it. */
+@media (max-width: 899.98px) {
+  .has-fab:has(.money-head) > .toast { bottom: calc(156px + env(safe-area-inset-bottom, 0px)); }
+}
+/* What is left, on the Sales side: opens the Expenses side. */
+.money-box {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 14px;
+  border: 0; border-radius: 14px; background: var(--cyan-tint); text-align: left;
+}
+.money-box span > span { display: block; font-size: 14px; font-weight: 500; }
+.money-box b { display: block; font-size: 22px; font-weight: 600; overflow-wrap: anywhere; }
+.money-box small { display: block; font-size: 13px; }
+.money-box .icon { color: var(--cyan); transform: rotate(180deg); }
+
 /* ======================================================================
    Wider screens. The phone layout above is the base and is unchanged
    below 600px; these rules only add to it.
@@ -767,6 +793,13 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
   .dash-row { display: grid; gap: 48px; align-items: start; }
   .chart-row { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
   .halves { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Expenses: what is left and where it went, beside the list. */
+  .money-head { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; }
+  .money-head .segmented { width: 280px; }
+  .money-head .period-bar { margin: 0; padding: 0; }
+  .money-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+  .money-row .expense-list .section-title { margin-top: 0; }
+  .expense-list .filter-strip { margin: 0; padding: 2px 0; }
   /* The money row (sold, collected, owed) on top, profit and counts under it. */
   .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "sales collected owed" "profit orders pieces"; gap: 14px; }
   .kpi { padding: 16px 18px; }
@@ -783,6 +816,8 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
 /* ---------- smaller laptops: keep figures whole ---------- */
 @media (min-width: 900px) and (max-width: 1199.98px) {
   .chart-row { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .money-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
+  .money-row .money-left .hero b { font-size: 28px; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "sales profit" "collected owed" "orders pieces"; }
 }
 

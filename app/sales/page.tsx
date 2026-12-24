@@ -1,13 +1,19 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useReady } from "@/components/AppProvider";
+import { ExpensesNotLoaded, ExpensesSide, type ExpenseFilter } from "@/components/Expenses";
+import { ExpenseSheet } from "@/components/ExpenseSheet";
 import { Fab } from "@/components/Fab";
+import { Icon } from "@/components/icons";
 import { OrderSheet } from "@/components/OrderSheet";
 import { OrdersNotReady, plural, UnpaidNote } from "@/components/Orders";
 import { SalesChart } from "@/components/SalesChart";
+import { useToast } from "@/components/Toast";
 import { Screen, Tabs, Tile, TopBar } from "@/components/ui";
 import { peso, percent } from "@/lib/calc";
+import { saveExpense } from "@/lib/data";
+import { expensesInPeriod, moneyLeft } from "@/lib/expenses";
 import {
   bestMonths,
   inPeriod,
@@ -26,6 +32,7 @@ import {
   monthKey,
   type Period,
 } from "@/lib/sales";
+import type { Expense } from "@/lib/types";
 
 export default function SalesPage() {
   return (
@@ -36,9 +43,16 @@ export default function SalesPage() {
 }
 
 function Sales() {
-  const { orders } = useReady();
+  const { sb, orders, expenses, expensesError, reload } = useReady();
   const [period, setPeriod] = useState<Period>("year");
   const [logging, setLogging] = useState(false);
+  const [side, setSide] = useState<"sales" | "expenses">("sales");
+  // The Expenses side keeps its own period: it opens on this month.
+  const [spentPeriod, setSpentPeriod] = useState<Period>("month");
+  const [filter, setFilter] = useState<ExpenseFilter>("all");
+  const [sheet, setSheet] = useState<{ expense?: Expense } | null>(null);
+  const { toast, say } = useToast();
+  const expensesButton = useRef<HTMLButtonElement>(null);
   const today = localToday();
 
   if (orders === null) return <OrdersNotReady title="Sales" />;
@@ -54,19 +68,76 @@ function Sales() {
   const owed = unpaid(all);
   const lastMonthName = monthLabel(addMonths(monthKey(today), -1), true).split(" ")[0];
 
+  // Before the expenses database update neither is there, and this screen is Sales only.
+  const hasExpenses = expenses !== null || expensesError !== null;
+  const spending = hasExpenses && side === "expenses";
+  /** What is left in a period. Only with the expenses: without them it would be too high. */
+  const leftIn = (p: Period, list: Expense[]) => moneyLeft(summarize(inPeriod(all, p, today)).collected, expensesInPeriod(list, p, today));
+  const box = expenses && leftIn(period, expenses);
+  const log = spending ? "Log an expense" : "Log an order";
+  // Not while her expenses cannot be read: she could not see what she logged, and might log it again.
+  const canLog = !spending || expenses !== null;
+  const openLog = () => (spending ? setSheet({}) : setLogging(true));
+
+  function openMoneyLeft() {
+    setSpentPeriod(period);
+    setSide("expenses");
+    // The box she tapped goes away: start at the top of the other side, on its switch.
+    window.scrollTo(0, 0);
+    expensesButton.current?.focus({ preventScroll: true });
+  }
+
+  async function bringBack(e: Expense) {
+    try {
+      await saveExpense(sb, e);
+      await reload();
+    } catch {
+      say("The expense could not be brought back.", () => void bringBack(e));
+    }
+  }
+
   return (
     <div className="app has-tabs has-fab">
       <TopBar
         title="Sales"
-        aside={plural(orders.length, "order", "orders")}
+        aside={spending ? expenses && plural(expenses.length, "expense", "expenses") : plural(orders.length, "order", "orders")}
         action={
-          <button type="button" className="btn small" onClick={() => setLogging(true)}>
-            + Log an order
-          </button>
+          canLog && (
+            <button type="button" className="btn small" onClick={openLog}>
+              + {log}
+            </button>
+          )
         }
       />
       <div className="body">
-        {orders.length === 0 ? (
+        {hasExpenses && (
+          <div className="money-head">
+            <div className="segmented" role="group" aria-label="Sales or expenses">
+              <button type="button" aria-pressed={!spending} onClick={() => setSide("sales")}>
+                Sales
+              </button>
+              <button type="button" aria-pressed={spending} onClick={() => setSide("expenses")} ref={expensesButton}>
+                Expenses
+              </button>
+            </div>
+            {spending && expenses && <PeriodPills period={spentPeriod} onPick={setSpentPeriod} />}
+          </div>
+        )}
+        {spending ? (
+          expenses ? (
+            <ExpensesSide
+              money={leftIn(spentPeriod, expenses)}
+              expenses={expensesInPeriod(expenses, spentPeriod, today)}
+              period={spentPeriod}
+              any={expenses.length > 0}
+              filter={filter}
+              onFilter={setFilter}
+              onOpen={(expense) => setSheet({ expense })}
+            />
+          ) : (
+            <ExpensesNotLoaded />
+          )
+        ) : orders.length === 0 ? (
           <div className="empty">
             <Tile kind="shop" icon="receipt" />
             <h2>No sales yet</h2>
@@ -136,15 +207,7 @@ function Sales() {
             </section>
             </div>
 
-            <div className="filter-bar period-bar">
-              <div className="filter-strip" role="group" aria-label="Period">
-                {PERIODS.map((p) => (
-                  <button key={p} type="button" className="chip" aria-pressed={period === p} onClick={() => setPeriod(p)}>
-                    {PERIOD_LABEL[p]}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <PeriodPills period={period} onPick={setPeriod} />
 
             <section className="kpis" aria-label={`Totals, ${PERIOD_LABEL[period].toLowerCase()}`}>
               <div className="kpi" style={{ gridArea: "sales" }}>
@@ -199,6 +262,18 @@ function Sales() {
                 logged. Saving the order again after the product&apos;s answers are filled in counts them.
               </p>
             )}
+            {box && (
+              <button type="button" className="money-box" data-testid="money-box" onClick={openMoneyLeft}>
+                <span>
+                  <span>Money left</span>
+                  <b>{peso(box.left)}</b>
+                  <small>
+                    Collected, less {peso(box.shop)} shop and {peso(box.personal)} personal
+                  </small>
+                </span>
+                <Icon name="back" size={22} strokeWidth={2.25} />
+              </button>
+            )}
 
             <section className="stack" style={{ gap: 6 }} aria-labelledby="popular">
               <h2 className="section-title" id="popular">
@@ -232,9 +307,41 @@ function Sales() {
           </>
         )}
       </div>
-      <Fab label="Log an order" onClick={() => setLogging(true)} />
+      {canLog && <Fab label={log} onClick={openLog} />}
       {logging && <OrderSheet onClose={() => setLogging(false)} />}
+      {sheet && (
+        <ExpenseSheet
+          expense={sheet.expense}
+          toast={toast}
+          onClose={() => setSheet(null)}
+          onSaved={(e) => {
+            setSheet(null);
+            // So the one she just logged is in the list, whichever pill was on.
+            setFilter("all");
+            say(sheet.expense ? "Changes saved" : `${peso(e.amount)} logged`);
+          }}
+          onDeleted={(e) => {
+            setSheet(null);
+            say("Expense deleted", () => void bringBack(e));
+          }}
+        />
+      )}
+      {!sheet && toast}
       <Tabs />
+    </div>
+  );
+}
+
+function PeriodPills({ period, onPick }: { period: Period; onPick: (p: Period) => void }) {
+  return (
+    <div className="filter-bar period-bar">
+      <div className="filter-strip" role="group" aria-label="Period">
+        {PERIODS.map((p) => (
+          <button key={p} type="button" className="chip" aria-pressed={period === p} onClick={() => onPick(p)}>
+            {PERIOD_LABEL[p]}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

@@ -259,6 +259,28 @@ export interface Order {
   created_at?: string;
 }
 
+/** Money out for the shop, or money sent to someone or used for herself. */
+export type ExpenseType = "shop" | "personal";
+export type ExpenseKind = "materials" | "packaging" | "bills" | "delivery" | "equipment" | "ads" | "other";
+export type PaidWith = "cash" | "gcash" | "bank" | "other";
+
+/** Money that went out. It comes off money left, never off profit. */
+export interface Expense {
+  id: string;
+  type: ExpenseType;
+  /** More than 0. */
+  amount: number;
+  /** The day it was spent, YYYY-MM-DD. */
+  spent_on: string;
+  /** What kind of shop expense; null on a personal one, and only there. */
+  kind: ExpenseKind | null;
+  /** What it was for. */
+  note: string | null;
+  paid_to: string | null;
+  paid_with: PaidWith | null;
+  created_at?: string;
+}
+
 export interface Library {
   settings: Settings | null;
   /** Materials with a price: the only ones products, the AI and every sum use. */

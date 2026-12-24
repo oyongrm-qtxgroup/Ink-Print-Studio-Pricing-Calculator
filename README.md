@@ -29,8 +29,8 @@ installed too (Edge or Chrome: the install icon in the address bar).
 a round-cornered button at the bottom right, just above the tabs, always in the
 same place: **New product** on Products (on All it asks which: **New product**
 or **New bundle**; on Bundles it makes a bundle), **Ask for ideas** on Ideas, **Log an
-order** on Sales and Orders and on a product's own page, **Make it a product**
-on an idea. It is there as soon as a screen opens, slides away while you scroll
+order** on Sales and Orders and on a product's own page, **Log an expense** on
+the Expenses side of Sales, **Make it a product** on an idea. It is there as soon as a screen opens, slides away while you scroll
 down the list, and comes back as soon as you scroll up a little or reach the
 end. On Materials it adds a material of the kind you are looking at, a machine
 on Machines, and on All it asks which (**New material** or **New machine**).
@@ -210,6 +210,28 @@ Each order keeps what each product cost on the day it was logged, so a later
 price change never rewrites past profit. A product that still needs answers is
 counted in sales but left out of profit until the order is saved again.
 
+**Expenses and what is left.** The Sales tab has two sides, **Sales** and
+**Expenses**. On Expenses, tap **Log an expense** each time money goes out. A
+**Shop expense** has a kind: Materials, Packaging, Bills, Delivery, Equipment &
+repairs, Ads & fees, or Other. **Personal** is money you send to someone or use
+for yourself. Type the amount; the date starts at today, and what it was for, who
+got it and how it was paid are optional. Sending someone ₱200 by GCash is
+Personal, paid with GCash, paid to their name.
+
+**Money left** is what was collected from orders, less shop expenses, less
+personal, for this month, the last 12 months or all time. **Left after shop
+expenses** is the same before personal money comes off. Under it, **Where it
+went** shows what each kind comes to, and the list has every expense, newest
+first, for the shop, personal or both. Tap one to change or delete it; a deleted
+one can be brought back with **Undo** for a few seconds. The Sales side shows
+**Money left** too, under its totals: tap it to see where it went.
+
+Expenses never change **Profit**. Profit already takes off the materials, time
+and overhead of each piece sold, so taking off the pack of paper as well would
+count it twice. Money left counts only the orders and expenses logged in the app,
+so it is not the balance of a GCash or bank account. A payment counts in the month
+of its order, so one that comes in late shows in that earlier month.
+
 **Ideas for every season (the Ideas tab).** The app works out which seasons
 are coming from today's date: Christmas, New Year, Chinese New Year,
 Valentine's, graduation, back to school, Halloween and the rest. Nothing is
@@ -292,6 +314,10 @@ bought separately = Σ quantity × the product's selling price
 saves             = bought separately − bundle price      (her Standard: 1,205 − 1,150 = ₱55)
 bundle line in an order = bundles × price per bundle; pieces = bundles × pieces in one bundle
                   (the pieces and the cost are kept with the line on the day it is logged)
+collected   = orders paid in full + down payments
+left after shop expenses = collected − shop expenses
+money left  = left after shop expenses − personal     (all three for the same months)
+              expenses never come off profit, which already has each piece's materials
 order use   = for each material bought by length, volume or weight:
               pieces × amount in one piece, in its pack unit, and whole packs (rounded up)
               (50 tags × 25 cm = 12.5 m: 7 rolls of 2 m)
@@ -421,6 +447,7 @@ npx playwright test e2e/design-fee.spec.ts  # design fees on orders, Sales and S
 npx playwright test e2e/fab-sizes.spec.ts   # the floating main button and every size, database faked
 npx playwright test e2e/units.spec.ts       # rolls, bottles and weights, before and after the database update, database faked
 npx playwright test e2e/bundles.spec.ts     # bundles: making one, ordering it, Sales, before the database update, database faked
+npx playwright test e2e/expenses.spec.ts    # expenses and money left, on a phone and a laptop, before the database update, database faked
 npx playwright test editor- photos sheet    # the product editor, its photos and its sheets, database faked
 ```
 
@@ -508,6 +535,20 @@ or paste it into the SQL editor; running it twice changes nothing.
 `supabase/tests/bundles.sql` checks it on a local database and rolls everything
 back: `psql "<local db url>" -v ON_ERROR_STOP=1 -f supabase/tests/bundles.sql`.
 The sums are in `lib/bundles.ts`; a bundle's place in sales is in `lib/sales.ts`.
+
+Expenses come from `20261224090000_expenses.sql`: one table, `expenses` (shop or
+personal, amount, day, kind, and optionally what for, paid to and paid with), with
+row level security so each account sees only its own, and nothing for `anon`. A
+shop expense must have a kind and a personal one cannot. Money left is not stored.
+Until the update is applied the app cannot read the table and shows the Sales tab
+without its Expenses side, so the two can go live in either order. If the table is
+there but cannot be read, the Expenses side says so and no money left is shown.
+Apply it with
+`node scripts/sb-query.mjs supabase/migrations/20261224090000_expenses.sql --record 20261224090000 expenses`
+or paste it into the SQL editor; running it twice changes nothing.
+`supabase/tests/expenses.sql` checks it on a local database and rolls everything
+back: `psql "<local db url>" -v ON_ERROR_STOP=1 -f supabase/tests/expenses.sql`.
+The sums are in `lib/expenses.ts`.
 
 Material kinds and materials waiting for a price come from
 `20261204010000_material_kinds.sql`: it widens the kinds and lets pack price and

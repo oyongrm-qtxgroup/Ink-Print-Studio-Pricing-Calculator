@@ -156,7 +156,7 @@ async function answer(route: Route, fake: Fake) {
     const keys = url.searchParams.get("on_conflict")?.split(",");
     const same = keys && rows.find((r) => keys.every((k) => r[k] === sent[k]));
     if (same) return reply([Object.assign(same, sent)]);
-    const row = { id: `new-${table}-${rows.length}`, ...sent };
+    const row = { id: `new-${table}-${rows.length}`, created_at: new Date().toISOString(), ...sent };
     rows.push(row);
     return reply([row], 201);
   }
@@ -303,7 +303,7 @@ const machine = (id: string, name: string, kind: string, watts: number | null, m
   ...more,
 });
 
-const emptyTables = (): Db => ({ inks: [], ink_rates: [], products: [], orders: [], bundles: [], seasons: [], ideas: [], ai_usage: [] });
+const emptyTables = (): Db => ({ inks: [], ink_rates: [], products: [], orders: [], bundles: [], expenses: [], seasons: [], ideas: [], ai_usage: [] });
 
 /** The A3 calendar the app's costs are checked against: ₱207.52 at 12 minutes, ₱142.48 profit at ₱350. */
 export const calendarParts = (): Row[] => [
