@@ -2,6 +2,8 @@
 import { useState } from "react";
 import { peso } from "@/lib/calc";
 import { axisMoney, monthLabel, niceMax, type MonthPoint } from "@/lib/sales";
+import { Picture } from "./scene/Drawing";
+import "./money.css";
 
 /** "₱7.3K" for a value printed on a bar's cap. */
 function capLabel(v: number): string {
@@ -11,10 +13,11 @@ function capLabel(v: number): string {
 }
 
 /**
- * Sales per month as columns, one series in the accent color. Each month is a
+ * Sales per month as columns, one series; the best month stands out in magenta
+ * with a parol over it. Each month is a
  * button: hover, tap or keyboard focus shows its sales, what was collected,
  * profit and orders.
- * The best month carries its value on the cap; everything else is in the
+ * The best month carries its value above the parol; everything else is in the
  * readout, the button's name and the table under the chart.
  */
 export function SalesChart({ points }: { points: MonthPoint[] }) {
@@ -44,6 +47,7 @@ export function SalesChart({ points }: { points: MonthPoint[] }) {
                 type="button"
                 className="mc-col"
                 data-active={active === i || undefined}
+                data-best={(i === best && p.revenue > 0) || undefined}
                 aria-label={`${monthLabel(p.key, true)}: sales ${peso(p.revenue)}, collected ${peso(p.collected)}, profit ${peso(p.profit)}, ${p.orders} ${p.orders === 1 ? "order" : "orders"}`}
                 onPointerEnter={() => setActive(i)}
                 onPointerLeave={() => setActive((x) => (x === i ? null : x))}
@@ -52,11 +56,16 @@ export function SalesChart({ points }: { points: MonthPoint[] }) {
                 onClick={() => setActive(i)}
               >
                 {i === best && p.revenue > 0 && (
-                  <span className="mc-cap" style={{ bottom: `calc(${pct}% + 4px)` }} aria-hidden="true">
-                    {capLabel(p.revenue)}
-                  </span>
+                  <>
+                    <span className="mc-cap" style={{ bottom: `calc(${pct}% + 38px)` }} aria-hidden="true">
+                      {capLabel(p.revenue)}
+                    </span>
+                    <span className="mc-parol al-pop" style={{ bottom: `calc(${pct}% + 2px)`, animationDelay: ".75s" }} aria-hidden="true">
+                      <Picture art="parol" width={30} />
+                    </span>
+                  </>
                 )}
-                <span className="mc-bar" style={{ height: `${pct}%` }} />
+                <span className="mc-bar al-grow" style={{ height: `${pct}%`, animationDelay: `${i * 0.045}s` }} />
               </button>
             );
           })}

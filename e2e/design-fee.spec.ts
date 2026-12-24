@@ -263,6 +263,8 @@ test("a small order gets the design fee by itself, a big one does not, and she c
   await shot(page, "3-own-fee-down-payment");
   await save.click();
   await expect(sheet).toHaveCount(0);
+  // More than November, so the best month is celebrated over the list
+  await page.getByRole("button", { name: "Back to orders" }).click();
 
   expect(writes.filter((w) => w.table === "rpc/save_order").map((w) => w.body)).toEqual([
     expect.objectContaining({

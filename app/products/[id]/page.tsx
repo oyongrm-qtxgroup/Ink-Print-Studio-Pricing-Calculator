@@ -8,6 +8,7 @@ import { Fab } from "@/components/Fab";
 import { Icon } from "@/components/icons";
 import { OrderSheet } from "@/components/OrderSheet";
 import { PhotoStrip } from "@/components/PhotoStrip";
+import { ProductStage } from "@/components/ProductStage";
 import { useToast } from "@/components/Toast";
 import { ErrorText, Screen, TopBar, Tabs } from "@/components/ui";
 import { bundlesWith, inBundlesMessage } from "@/lib/bundles";
@@ -15,6 +16,7 @@ import type { Delivery } from "@/lib/calc";
 import { deleteProduct, removeUnusedPhotos, savePhotos, updateProductFields } from "@/lib/data";
 import { dropDraft, putDraft, type Step } from "@/lib/draft";
 import { PhotosChangedError, unusedPhotos } from "@/lib/photos";
+import type { Tone } from "@/lib/price-note";
 import { costProduct, newKey } from "@/lib/recipe";
 import { fromTemplate } from "@/lib/recipe";
 
@@ -60,6 +62,7 @@ function ProductView() {
   const [error, setError] = useState<string | null>(null);
   const [logging, setLogging] = useState(false);
   const [photosBusy, setPhotosBusy] = useState(false);
+  const [tone, setTone] = useState<Tone>();
   const { toast, say } = useToast();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Changes made here that are not saved yet. */
@@ -139,17 +142,26 @@ function ProductView() {
 
   return (
     <div className="app narrow has-fab">
-      <TopBar
-        title={product.name}
-        aside="per piece"
-        back="/"
-        action={
-          <button type="button" className="btn small" onClick={() => setLogging(true)}>
-            + Log an order of this
-          </button>
-        }
-      />
+      {/* Not TopBar: the name is the page's heading below the stage, and Back is on the stage. */}
+      <header className="top stage-top">
+        <div className="top-end">
+          <span className="aside">per piece</span>
+          <div className="top-action">
+            <button type="button" className="btn small" onClick={() => setLogging(true)}>
+              + Log an order of this
+            </button>
+          </div>
+        </div>
+      </header>
       <div className="body">
+        <ProductStage
+          kind={product.product_type}
+          name={product.name}
+          cover={product.photos[0]}
+          tone={cost ? tone : undefined}
+          onBack={() => router.push("/")}
+        />
+        <h1 className="stage-name">{product.name}</h1>
         <PhotoStrip productId={product.id} photos={product.photos} onChange={changePhotos} onAdded={() => {}} onBusy={setPhotosBusy} say={sayPhotos} />
         {cost ? (
           <Breakdown
@@ -157,6 +169,7 @@ function ProductView() {
             library={library}
             onOrderChange={(pieces: number | null, delivery: Delivery) => persist({ order_pieces: pieces, delivery })}
             onUsePrice={(price) => persist({ selling_price: price })}
+            onTone={setTone}
           />
         ) : (
           <div className="notice warn">

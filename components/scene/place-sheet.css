@@ -1,0 +1,22 @@
+/* The "Today's place" sheet. */
+.place-grid { flex: none; padding-top: 2px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.place-card {
+  display: block; padding: 0; border: 0; border-radius: 16px; overflow: hidden; background: none; text-align: left;
+  box-shadow: 0 0 0 1.5px var(--line);
+}
+.place-card[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--cyan), 0 0 0 3px var(--cyan); }
+/* Another color, outside the chosen ring; the grid's top padding keeps the sheet from clipping it. */
+.place-card:focus-visible { outline-color: var(--ink); outline-offset: 4px; }
+.place-card .scene { height: 98px; }
+.place-card > span { display: block; padding: 8px 12px 10px; font-size: 15px; font-weight: 600; }
+.place-switches { border-top: 1px solid var(--line); padding-top: 6px; }
+.place-switch { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 0; border: 0; background: none; text-align: left; }
+.place-switch .words { flex: 1; }
+.place-switch .words > * { display: block; }
+.place-switch .words > span { font-weight: 600; }
+.place-switch small { font-size: 14px; color: var(--ink-2); }
+.place-switch .track { flex: none; display: flex; width: 52px; height: 30px; padding: 3px; border-radius: 15px; background: var(--line-strong); }
+.place-switch i { width: 24px; height: 24px; border-radius: 50%; background: var(--surface); }
+.place-switch[aria-checked="true"] .track { justify-content: flex-end; background: var(--cyan); }
+/* Six live places are too much work for a phone: only the chosen one moves. */
+.place-card[aria-pressed="false"] :is([class^="al-"], [class*=" al-"]) { animation: none; }

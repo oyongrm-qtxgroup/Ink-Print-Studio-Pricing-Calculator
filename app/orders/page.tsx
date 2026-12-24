@@ -3,9 +3,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useReady } from "@/components/AppProvider";
 import { Fab } from "@/components/Fab";
+import { Moment } from "@/components/Moment";
 import { OrderSheet } from "@/components/OrderSheet";
-import { OrdersNotReady, plural, UnpaidNote } from "@/components/Orders";
-import { Screen, Tabs, Tile, TopBar } from "@/components/ui";
+import { OrdersNotReady, orderThing, plural, UnpaidNote } from "@/components/Orders";
+import { useParty } from "@/components/Party";
+import { Cat } from "@/components/scene/Drawing";
+import { Screen, Tabs, TopBar } from "@/components/ui";
 import { peso } from "@/lib/calc";
 import {
   balanceDue,
@@ -24,7 +27,9 @@ import {
   parseShow,
   type Show,
 } from "@/lib/sales";
+import { thingUrl, type ThingKey } from "@/lib/things";
 import type { Order } from "@/lib/types";
+import "@/components/money.css";
 
 export default function OrdersPage() {
   return (
@@ -39,7 +44,8 @@ export default function OrdersPage() {
 const PAGE = 20;
 
 function Orders() {
-  const { orders } = useReady();
+  const { orders, products } = useReady();
+  const { paidId } = useParty();
   const router = useRouter();
   const asked = parseShow(useSearchParams().get("show"));
   const [sheet, setSheet] = useState<{ order?: Order } | null>(null);
@@ -59,6 +65,16 @@ function Orders() {
     strip.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [show, orders]);
 
+  // A row that left the list cannot have the focus back. After the sheet has tried, hence the microtask.
+  const rest = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!sheet) return;
+    return () =>
+      queueMicrotask(() => {
+        if (document.activeElement === document.body) rest.current?.focus({ preventScroll: true });
+      });
+  }, [sheet]);
+
   if (orders === null) return <OrdersNotReady title="Orders" />;
 
   const all = sortOrders(orders);
@@ -72,6 +88,7 @@ function Orders() {
   return (
     <div className="app has-tabs has-fab">
       <TopBar
+        place
         title="Orders"
         aside={plural(orders.length, "order", "orders")}
         action={
@@ -82,10 +99,10 @@ function Orders() {
       />
       <div className="body">
         {orders.length === 0 ? (
-          <div className="empty">
-            <Tile kind="shop" icon="receipt" />
-            <h2>No orders yet</h2>
-            <p>Log each order as it comes in: the products and how many of each. They show here, newest first, and add up on the Sales tab.</p>
+          <div ref={rest} tabIndex={-1}>
+            <Moment art="box" title="No orders yet">
+              <p>Log each order as it comes in: the products and how many of each. They show here, newest first, and add up on the Sales tab.</p>
+            </Moment>
           </div>
         ) : (
           <>
@@ -96,6 +113,14 @@ function Orders() {
                 </button>
               )}
             </UnpaidNote>
+            {owed.orders.length === 0 && (
+              <div className="paid-note al-pop" data-testid="all-paid-note">
+                <Cat mood="happy" size={44} />
+                <span>
+                  <b>Everyone has paid.</b> Nothing to follow up.
+                </span>
+              </div>
+            )}
 
             <div className="filter-bar period-bar">
               <div className="filter-strip" role="group" aria-label="Which orders" ref={strip}>
@@ -112,7 +137,7 @@ function Orders() {
               </div>
             </div>
 
-            <p className="help" data-testid="orders-summary">
+            <p ref={rest} tabIndex={-1} className="help" data-testid="orders-summary">
               {show === "unpaid"
                 ? "Every order with money still owed, from any month."
                 : listed.length === 0
@@ -122,8 +147,8 @@ function Orders() {
 
             {listed.length > 0 && (
               <div className="list" data-testid="order-list">
-                {shown.map((o) => (
-                  <OrderRow key={o.id} order={o} onOpen={() => setSheet({ order: o })} />
+                {shown.map((o, i) => (
+                  <OrderRow key={o.id} order={o} thing={orderThing(o, products)} delay={Math.min(i, 8) * 0.045} landed={o.id === paidId} onOpen={() => setSheet({ order: o })} />
                 ))}
               </div>
             )}
@@ -148,19 +173,14 @@ function periodSummary(orders: Order[]): string {
   return `${plural(orders.length, "order", "orders")}, ${peso(s.revenue)} in sales, ${peso(s.collected)} collected.`;
 }
 
-function OrderRow({ order: o, onOpen }: { order: Order; onOpen: () => void }) {
+function OrderRow({ order: o, thing, delay, landed, onOpen }: { order: Order; thing: ThingKey; delay: number; landed: boolean; onOpen: () => void }) {
   const t = orderTotals(o);
   const partly = !o.paid && (o.down_payment ?? 0) > 0;
   return (
-    <button type="button" className="item tiled top-align" onClick={onOpen}>
-      <Tile kind="shop" icon="receipt" />
+    <button type="button" className="item tiled top-align order-row al-rise" style={{ animationDelay: `${delay}s` }} onClick={onOpen}>
+      <img src={thingUrl(thing)} alt="" width={56} height={56} />
       <div>
         <span className="nm">{o.customer || "No name"}</span>
-        {!o.paid && (
-          <span className="pill warn" style={{ margin: "3px 0 2px" }}>
-            {partly ? "Partly paid" : "Not paid"}
-          </span>
-        )}
         <small>{dayLabel(o.ordered_on)}</small>
         <small>{itemsSummary(o)}</small>
         {partly && (
@@ -171,6 +191,13 @@ function OrderRow({ order: o, onOpen }: { order: Order; onOpen: () => void }) {
       </div>
       <span className="price">
         <b>{peso(t.revenue)}</b> <small>{t.pieces > 0 ? plural(t.pieces, "piece", "pieces") : "design"}</small>
+        {o.paid ? (
+          <span className="stamp">
+            <span className={landed ? "al-stamp" : undefined}>Paid</span>
+          </span>
+        ) : (
+          <span className="pill warn">{partly ? "Partly paid" : "Not paid"}</span>
+        )}
       </span>
     </button>
   );

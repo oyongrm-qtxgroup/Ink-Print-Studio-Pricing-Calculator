@@ -1,14 +1,19 @@
 "use client";
-import { useId, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { bundlePieces, costBundle } from "@/lib/bundles";
 import { peso, round2, sumMoney } from "@/lib/calc";
 import { deleteOrder, saveOrder } from "@/lib/data";
 import { designFeeDue, designRule, type DesignRule } from "@/lib/design";
 import { costProduct, newKey } from "@/lib/recipe";
-import { lineCost, linePieces, lineRevenue, localToday } from "@/lib/sales";
+import { newRecord } from "@/lib/record";
+import { balanceDue, lineCost, linePieces, lineRevenue, localToday, productSales } from "@/lib/sales";
+import { thingFor, thingUrl } from "@/lib/things";
 import type { Bundle, Order, Product } from "@/lib/types";
 import { useApp } from "./AppProvider";
+import { orderThing } from "./Orders";
+import { useParty } from "./Party";
 import { AmountInput, Chip, ErrorText, Sheet } from "./ui";
+import "./order-sheet.css";
 
 /** Not paid yet, partly paid (a down payment), or paid in full. */
 type Payment = "none" | "partly" | "paid";
@@ -61,7 +66,8 @@ export function OrderSheet({
   startWithBundle?: Bundle;
   onClose: () => void;
 }) {
-  const { sb, library, products, bundles, reload } = useApp();
+  const { sb, library, products, bundles, orders, reload } = useApp();
+  const { logged, paid } = useParty();
   const ids = useId();
   const [date, setDate] = useState(order?.ordered_on ?? localToday());
   const [customer, setCustomer] = useState(order?.customer ?? "");
@@ -82,8 +88,16 @@ export function OrderSheet({
   // An order saved before design fees keeps none unless she adds one.
   const [designChoice, setDesignChoice] = useState<DesignChoice>(order ? (order.design_fee ? "on" : "off") : "auto");
   const [designFee, setDesignFee] = useState<number | null>(order?.design_fee ?? rule.fee);
+  /** The line of the last quick pick, to read it out. */
+  const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The error is from Mark as paid, so it shows there, not at the end of the sheet. */
+  const [paidFailed, setPaidFailed] = useState(false);
+  /** The same id on every try, so trying again after a lost answer does not log the order twice. */
+  const [id] = useState(() => order?.id ?? newKey());
+  /** Set until a save fails: `busy` shows only on the next render, too late for a quick second tap. */
+  const saving = useRef(false);
 
   const all = [...(products ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   const available = all.filter((p) => !lines.some((l) => l.product_id === p.id));
@@ -91,6 +105,14 @@ export function OrderSheet({
   const allBundles = bundles ?? [];
   const availableBundles = allBundles.filter((b) => !lines.some((l) => l.bundle_id === b.id));
   const bundleById = new Map(allBundles.map((b) => [b.id, b]));
+
+  const soldPieces = useMemo(() => new Map(productSales(orders ?? []).map((s) => [s.key, s.pieces])), [orders]);
+  const picks = [
+    ...available.map((p) => ({ key: p.id, name: p.name, price: p.selling_price, picture: thingFor(p.product_type, p.name), line: () => lineFor(p) })),
+    ...availableBundles.map((b) => ({ key: BUNDLE + b.id, name: b.name, price: b.selling_price, picture: "bundle" as const, line: () => lineForBundle(b) })),
+  ]
+    .sort((a, b) => (soldPieces.get(b.key) ?? 0) - (soldPieces.get(a.key) ?? 0) || a.name.localeCompare(b.name))
+    .slice(0, 8);
 
   /**
    * What one piece (or one bundle) costs: the cost saved with the line, else today's
@@ -127,6 +149,7 @@ export function OrderSheet({
   ]);
   const uncosted = filled.length - costed.length;
   const uncostedBundle = filled.some((l) => l.bundle_pieces != null && costOf(l) == null);
+  const added = lines.find((l) => l.key === picked);
   const linesOk = lines.every((l) => (l.quantity ?? 0) >= 1 && l.unit_price != null);
   const designOk = !designOn || design > 0;
   // Something to sell: at least one product, or a design fee.
@@ -139,35 +162,50 @@ export function OrderSheet({
 
   const set = (key: string, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
-  async function save() {
-    if (!ready) return;
+  /** The order as the form has it, not paid in full yet. */
+  const form: Order = {
+    id,
+    ordered_on: date,
+    customer: customer.trim() || null,
+    paid: false,
+    down_payment: payment === "none" ? null : paidSoFar,
+    design_fee: design > 0 ? design : null,
+    // Every line, once it is ready to save.
+    items: filled.map((l) => ({
+      key: l.key,
+      product_id: l.product_id,
+      product_name: l.product_name,
+      quantity: l.quantity!,
+      unit_price: l.unit_price!,
+      unit_cost: costOf(l),
+      bundle_id: l.bundle_id,
+      bundle_pieces: l.bundle_pieces,
+    })),
+  };
+
+  /** Saves the form as it is on screen; paidNow: with the payment as Paid. */
+  async function save(paidNow = false) {
+    if (!ready || saving.current) return;
+    saving.current = true;
     setBusy(true);
     setError(null);
+    const isPaid = paidNow || payment === "paid";
+    const saved: Order = isPaid ? { ...form, paid: true, down_payment: null } : form;
     try {
-      await saveOrder(sb, {
-        id: order?.id ?? newKey(),
-        ordered_on: date,
-        customer: customer.trim() || null,
-        paid: payment === "paid",
-        down_payment: payment === "partly" ? paidSoFar : null,
-        design_fee: design > 0 ? design : null,
-        items: lines.map((l) => ({
-          key: l.key,
-          product_id: l.product_id,
-          product_name: l.product_name,
-          quantity: l.quantity!,
-          unit_price: l.unit_price!,
-          unit_cost: costOf(l),
-          bundle_id: l.bundle_id,
-          bundle_pieces: l.bundle_pieces,
-        })),
-      });
-      await reload();
-      onClose();
+      await saveOrder(sb, saved);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save the order.");
+      setPaidFailed(paidNow);
       setBusy(false);
+      saving.current = false;
+      return;
     }
+    // It is saved, so what comes next is outside the try: a failed reload (it never throws) is not a failed save.
+    await reload();
+    // `orders` is still the list from before this order. Together with onClose, so the sheet is gone when they show.
+    if (!order) logged({ order: saved, record: orders && newRecord(orders, saved, localToday()) });
+    else if (!order.paid && isPaid) paid(order.id);
+    onClose();
   }
 
   async function remove() {
@@ -180,12 +218,25 @@ export function OrderSheet({
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not delete the order.");
+      setPaidFailed(false);
       setBusy(false);
     }
   }
 
   return (
     <Sheet title={order ? "Edit order" : "Log an order"} onClose={onClose}>
+      {order && !order.paid && (
+        <div className="still-to-pay" data-testid="still-to-pay">
+          <img src={thingUrl(orderThing(order, all))} alt="" width={84} height={84} />
+          <div className="notice warn">
+            <b className="num">{peso(balanceDue(form))}</b> still to pay.
+          </div>
+          <ErrorText>{paidFailed && error}</ErrorText>
+          <button type="button" className="btn" disabled={!ready || busy} onClick={() => save(true)}>
+            Mark as paid
+          </button>
+        </div>
+      )}
       <div className="order-head">
         <div className="field">
           <label className="label" htmlFor={`${ids}-date`}>
@@ -212,7 +263,10 @@ export function OrderSheet({
         </div>
       </div>
 
-      <section className="stack" aria-label="Products in this order" style={{ gap: 12 }}>
+      <section className="stack" aria-label="Products in this order" tabIndex={-1} style={{ gap: 12, position: "relative" }}>
+        <span className="sr-only" role="status">
+          {added && `Added ${added.product_name}.`}
+        </span>
         {lines.map((l) => {
           const lineTotal = l.quantity && l.unit_price != null ? lineRevenue({ quantity: l.quantity, unit_price: l.unit_price }) : null;
           const isBundle = l.bundle_pieces != null;
@@ -264,6 +318,34 @@ export function OrderSheet({
             </div>
           );
         })}
+
+        {picks.length > 0 && (
+          <div className="field quick-picks">
+            <span className="label" id={`${ids}-picks`}>
+              Quick picks
+            </span>
+            <div className="quick-row" role="group" aria-labelledby={`${ids}-picks`}>
+              {picks.map((p) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  onClick={(e) => {
+                    // This picture goes away: the focus moves to its neighbor, or to the products once all are in.
+                    const b = e.currentTarget;
+                    const next = b.nextElementSibling ?? b.previousElementSibling ?? b.closest("section");
+                    (next as HTMLElement).focus({ preventScroll: true });
+                    const line = p.line();
+                    setLines((ls) => [...ls, line]);
+                    setPicked(line.key);
+                  }}
+                >
+                  <img src={thingUrl(p.picture)} alt="" width={92} height={84} />
+                  <b>{p.name}</b> <small>{p.price != null ? peso(Number(p.price)) : "No price yet"}</small>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="field">
           <label className="label" htmlFor={`${ids}-add`}>
@@ -430,8 +512,8 @@ export function OrderSheet({
         </div>
       )}
 
-      <ErrorText>{error}</ErrorText>
-      <button type="button" className="btn" disabled={!ready || busy} onClick={save}>
+      <ErrorText>{!paidFailed && error}</ErrorText>
+      <button type="button" className="btn" disabled={!ready || busy} onClick={() => save()}>
         {order ? "Save changes" : "Save order"}
       </button>
       {order && (

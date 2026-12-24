@@ -14,6 +14,7 @@ import { addDays, daysAway, daysBetween, iso, shortDate, stage, type Occurrence,
 import type { Library } from "@/lib/types";
 import { Icon } from "./icons";
 import { Spinner } from "./ui";
+import "./season-card.css";
 
 // ---------------------------------------------------------------------------
 // Calling the AI routes
@@ -270,30 +271,52 @@ export function SeasonWindow({ o, today }: { o: Occurrence; today: string }) {
   );
 }
 
-/** A coming-up season, as a card. */
-export function SeasonCard({ o, today, count }: { o: Occurrence; today: string; count: number }) {
-  const st = stageOf(o, today);
+/** Each season's picture in public/icons/seasons and its card color. */
+const SCHOOL = ["school", "#0E4F77"];
+const GIFT = ["gift", "#7A2E4F"]; // also her own seasons
+const FACES: Record<string, string[]> = {
+  "new-year": ["newyear", "#2A1B5E"],
+  "chinese-new-year": ["chinese", "#8F1230"],
+  valentines: ["valentine", "#6A2583"],
+  christmas: ["christmas", "#0F4A3A"],
+  graduation: SCHOOL,
+  "back-to-school": SCHOOL,
+  "nutrition-month": SCHOOL,
+  "buwan-ng-wika": SCHOOL,
+  "independence-day": ["flag", "#1D2B57"],
+  halloween: ["pumpkin", "#4A2355"],
+};
+
+/** A coming-up season, as a card. `index` is its place in the list, for the rise. */
+export function SeasonCard({ o, today, count, index }: { o: Occurrence; today: string; count: number; index: number }) {
+  const [picture, color] = FACES[o.season.key] ?? GIFT;
   const target = today >= o.start ? o.end : o.start;
+  const days = Math.abs(daysBetween(today, target));
   return (
-    <Link href={`/ideas/season/${o.season.key}?year=${o.year}`} className={`season-card g-${o.season.group}`} data-testid="season-card">
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
-        <div>
-          <b className="season-name">
-            {o.season.name} {o.year}
-          </b>
-          <small>
-            {o.start === o.end ? shortDate(o.start, { weekday: true }) : `${shortDate(o.start)} – ${shortDate(o.end)}`}
-            {o.estimate && " · dates to check"}
-          </small>
-        </div>
-        <span className={`pill ${st.tone}`}>{st.label}</span>
-      </div>
-      <div className="countdown">
-        <b>{Math.abs(daysBetween(today, target))}</b>
-        <span>{today >= o.start ? "days left" : "days to go"}</span>
-      </div>
-      <SeasonWindow o={o} today={today} />
-      <small className="muted">{count ? `${count} ${count === 1 ? "idea" : "ideas"} ready` : "No ideas yet"}</small>
+    <Link
+      href={`/ideas/season/${o.season.key}?year=${o.year}`}
+      className="season-face al-rise"
+      style={{ background: color, animationDelay: `${Math.min(index, 7) * 0.08}s` }}
+      data-testid="season-card"
+    >
+      <img src={`/icons/seasons/${picture}.svg`} alt="" width={132} height={132} />
+      <span className="sf-words">
+        <b className="season-name">
+          {o.season.name} {o.year}
+        </b>
+        <span className="sf-soft">
+          {o.start === o.end ? shortDate(o.start, { weekday: true }) : `${shortDate(o.start)} – ${shortDate(o.end)}`}
+          {o.estimate && " · dates to check"}
+        </span>
+        <span className="sf-count">
+          <b>{days}</b>
+          <span>
+            {days === 1 ? "day" : "days"} {today >= o.start ? "left" : "to go"}
+          </span>
+        </span>
+        <span className="sf-soft">{count ? `${count} ${count === 1 ? "idea" : "ideas"} ready` : "No ideas yet"}</span>
+        <span className="sf-stage">{stageOf(o, today).label}</span>
+      </span>
     </Link>
   );
 }

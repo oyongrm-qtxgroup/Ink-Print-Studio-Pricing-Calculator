@@ -4,8 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import { useReady } from "@/components/AppProvider";
 import { Fab } from "@/components/Fab";
 import { BudgetMeter, NotReady, SeasonCard, YearMap } from "@/components/ideas";
-import { Icon } from "@/components/icons";
-import { ErrorText, Screen, Spinner, Tabs, TopBar } from "@/components/ui";
+import { LoadingHeart } from "@/components/Moment";
+import { Cat } from "@/components/scene/Drawing";
+import { ErrorText, Screen, Tabs, TopBar } from "@/components/ui";
 import type { Idea } from "@/lib/ideas";
 import { QUICK_PICKS } from "@/lib/ideas";
 import { isNotReady, loadRecentIdeas, loadSeasonChanges, loadSeasonCounts, monthSpend, saveSeasonChange } from "@/lib/ideas-data";
@@ -53,17 +54,15 @@ function IdeasHome() {
 
   return (
     <div className="app has-tabs has-fab">
-      <TopBar title="Ideas" aside="for every season" action={askAction} />
+      <TopBar place title="Ideas" aside="for every season" action={askAction} />
       <div className="body">
-        <section className="ask-card" aria-labelledby="ask-title">
-          <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
-            <span className="tile ideas" aria-hidden="true">
-              <Icon name="bulb" size={24} strokeWidth={2} />
-            </span>
-            <div className="stack" style={{ gap: 4 }}>
+        <section className="ask-card ask-face" aria-labelledby="ask-title">
+          <div className="ask-top">
+            <div>
               <h2 id="ask-title">Someone asked for something?</h2>
-              <p className="muted">Tell the AI what they want. You get ideas with a picture, the recipe, the price and the profit.</p>
+              <p>Tell the AI what they want. You get ideas with a picture, the recipe, the price and the profit.</p>
             </div>
+            <Cat mood="awake" size={66} />
           </div>
           <div className="chips">
             {QUICK_PICKS.map((p) => (
@@ -79,12 +78,7 @@ function IdeasHome() {
 
         <ErrorText>{error}</ErrorText>
         {data === "not_ready" && <NotReady />}
-        {data === null && !error && (
-          <div className="loading" role="status">
-            <Spinner />
-            <span className="sr-only">Loading</span>
-          </div>
-        )}
+        {data === null && !error && <LoadingHeart />}
         {data && data !== "not_ready" && <Loaded data={data} today={today} reload={load} />}
         {data && data !== "not_ready" && (
           <Link href="/settings#ai" className="budget-link">
@@ -133,8 +127,8 @@ function Loaded({ data, today, reload }: { data: Loaded; today: string; reload: 
       <h2 className="section-title">Coming up</h2>
       {coming.length ? (
         <div className="season-cards">
-          {coming.map((o) => (
-            <SeasonCard key={`${o.season.key}-${o.year}`} o={o} today={today} count={data.counts.get(`${o.season.key}:${o.year}`) ?? 0} />
+          {coming.map((o, i) => (
+            <SeasonCard key={`${o.season.key}-${o.year}`} o={o} today={today} count={data.counts.get(`${o.season.key}:${o.year}`) ?? 0} index={i} />
           ))}
         </div>
       ) : (

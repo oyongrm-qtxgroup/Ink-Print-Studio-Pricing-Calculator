@@ -76,7 +76,7 @@ function SettingsForm() {
 
   return (
     <div className="app has-tabs narrow">
-      <TopBar title="Settings" aside="used by every product" />
+      <TopBar place title="Settings" aside="used by every product" />
       <div className="body">
         <form className="settings-form" onSubmit={save}>
           <AmountInput label="Value of one hour of your time" prefix="₱" suffix="per hour" value={hour} onChange={setHour} name="hour-value" />

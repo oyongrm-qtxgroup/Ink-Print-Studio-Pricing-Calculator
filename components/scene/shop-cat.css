@@ -1,0 +1,24 @@
+/* The shop cat's button and bubble on the scene. The bubble is white on any picture, so its colors are fixed. */
+.cat-ask { position: absolute; left: 0; right: 0; top: 88px; bottom: 0; width: 100%; padding: 0; border: 0; background: none; }
+/* White and dark together: one of them shows on every picture. */
+.cat-ask:focus-visible { outline: 2.5px solid #FFFFFF; outline-offset: -4px; box-shadow: inset 0 0 0 7px #17191D; }
+.cat-hint, .cat-say { position: absolute; left: 14px; bottom: 30px; background: #FFFFFF; color: #17191D; }
+.cat-hint {
+  padding: 4px 12px; border-radius: 14px 14px 14px 3px; font-size: 14px; font-weight: 600;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.22); pointer-events: none;
+}
+.cat-say {
+  right: 14px; display: flex; align-items: center; gap: 8px; padding: 9px 8px 9px 12px; border-radius: 16px;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 0.24);
+}
+.cat-say .cat { margin: -14px 0 0 -2px; }
+.cat-say [role="status"] { flex: 1; min-width: 0; font-size: 14.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.cat-close {
+  flex: none; width: 44px; height: 44px; margin: -6px 0; padding: 0; border: 0; background: none; color: #505866;
+  display: flex; align-items: center; justify-content: center;
+}
+.cat-say .cat-close:focus-visible { outline-color: #17191D; outline-offset: -2px; }
+/* A laptop's card is not overlapped by the page. */
+@media (min-width: 900px) {
+  .cat-hint, .cat-say { bottom: 14px; }
+}

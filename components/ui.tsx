@@ -6,6 +6,8 @@ import { marginLevel, percent } from "@/lib/calc";
 import type { LibraryFilter } from "@/lib/library";
 import { useApp } from "./AppProvider";
 import { Icon, type IconName } from "./icons";
+import { LoadingHeart } from "./Moment";
+import { PlaceHead } from "./scene/PlaceHead";
 
 /** Gate for signed-in screens: waits for data, sends to sign-in or first-run setup. */
 export function Screen({
@@ -40,10 +42,7 @@ export function Screen({
   if (userId === undefined || userId === null || !library || needsSetup) {
     return (
       <div className="app">
-        <div className="loading" role="status">
-          <Spinner />
-          <span className="sr-only">Loading</span>
-        </div>
+        <LoadingHeart />
       </div>
     );
   }
@@ -55,14 +54,18 @@ export function TopBar({
   aside,
   back,
   action,
+  place,
 }: {
   title: React.ReactNode;
   aside?: React.ReactNode;
   back?: string | (() => void);
   /** The screen's main button, shown in the header on a wide screen (a phone shows it in the page instead). */
   action?: React.ReactNode;
+  /** One of the tabs: the day's place is on top. */
+  place?: boolean;
 }) {
   const router = useRouter();
+  if (place) return <PlaceHead title={title} aside={aside} action={action} />;
   return (
     <header className="top">
       <div className="top-row">

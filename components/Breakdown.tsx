@@ -1,6 +1,8 @@
 "use client";
+import "./product-stage.css";
 import { useEffect, useMemo, useState } from "react";
 import { deliveryCost, marginLevel, money, orderProfit, orderSheets, peso, percent, sumMoney } from "@/lib/calc";
+import { priceNote, type Tone } from "@/lib/price-note";
 import { costProduct, orderUse } from "@/lib/recipe";
 import { formatQty, isCounted, packsLabel } from "@/lib/units";
 import { CATEGORY_LABEL, type Category, type Library, type Product } from "@/lib/types";
@@ -17,7 +19,8 @@ function sliderRange(cost: number, price: number) {
   const step = Math.max(price, cost) < 100 ? 1 : 5;
   const floorTo = (x: number) => Math.floor(x / step) * step;
   const ceilTo = (x: number) => Math.ceil(x / step) * step;
-  const min = Math.max(0, floorTo(Math.min(cost * 0.8, price)));
+  // Never ₱0: with no price there is no breakdown, and the slider would go with it.
+  const min = Math.max(step, floorTo(Math.min(cost * 0.8, price)));
   const max = ceilTo(Math.max(price * 1.6, cost * 2, min + step * 10));
   return { min, max, step };
 }
@@ -27,11 +30,14 @@ export function Breakdown({
   library,
   onOrderChange,
   onUsePrice,
+  onTone,
 }: {
   product: Product;
   library: Library;
   onOrderChange: (pieces: number | null, delivery: Delivery) => void;
   onUsePrice?: (price: number) => void;
+  /** How the price on the slider is doing, for the cat on the stage. */
+  onTone?: (tone: Tone) => void;
 }) {
   const savedPrice = product.selling_price ?? 0;
   const [whatIf, setWhatIf] = useState<number>(savedPrice);
@@ -39,6 +45,15 @@ export function Breakdown({
 
   const base = useMemo(() => costProduct(product, library), [product, library]);
   const { cost, result } = useMemo(() => costProduct(product, library, whatIf), [product, library, whatIf]);
+
+  const target = library.settings?.target_margin ?? 0.3;
+  // No word on a price she has not set.
+  const note = cost && whatIf > 0 ? priceNote(cost.totalCost, whatIf, target) : null;
+  // The first words of the note, but for the one that starts with an amount.
+  const verdict = !note ? "" : whatIf < cost!.totalCost ? "Loses money" : note.text.split(".")[0];
+  // "warn" is the cat just awake.
+  const tone = note?.tone ?? "warn";
+  useEffect(() => onTone?.(tone), [tone, onTone]);
 
   if (!cost || !result || !base.cost) {
     return (
@@ -58,7 +73,6 @@ export function Breakdown({
   const order = pieces ? orderProfit(pieces, result.profit, product.delivery, fuel, blankPaper) : null;
   // What the order takes of what is bought by the roll or bottle: 50 tags at 25 cm each are 12.5 m, 7 rolls of 2 m.
   const uses = pieces ? orderUse(pieces, product, library).filter((u) => !isCounted(u.unit)) : [];
-  const target = library.settings?.target_margin ?? 0.3;
   const priceChanged = Math.abs(whatIf - savedPrice) > 0.004;
 
   return (
@@ -90,6 +104,46 @@ export function Breakdown({
           <span><i style={{ background: "var(--good)" }} />Profit</span>
         </div>
       </div>
+
+      <div className="whatif try">
+        <div className="r">
+          <label className="label" htmlFor="whatif">
+            Try another price
+          </label>
+          <b className="num" data-testid="whatif-price">{peso(whatIf)}</b>
+        </div>
+        <input
+          id="whatif"
+          type="range"
+          min={range.min}
+          max={range.max}
+          step={range.step}
+          value={whatIf}
+          onChange={(e) => setWhatIf(Number(e.target.value))}
+          aria-valuetext={`${peso(whatIf)}, profit ${peso(result.profit)}, ${percent(result.margin)} margin`}
+        />
+        <div className="r muted" style={{ fontSize: 13 }}>
+          <span>{peso(range.min)}</span>
+          <span>{peso(range.max)}</span>
+        </div>
+        {priceChanged && (
+          <div className="btn-row">
+            <button type="button" className="btn ghost small" onClick={() => setWhatIf(savedPrice)}>
+              Back to {peso(savedPrice)}
+            </button>
+            {onUsePrice && (
+              <button type="button" className="btn small" onClick={() => onUsePrice(whatIf)}>
+                Use {peso(whatIf)}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      {note && <div className={`notice ${note.tone}`}>{note.text}</div>}
+      {/* The slider reads out its own price and profit at every step; this speaks only when the verdict changes. */}
+      <span className="sr-only" role="status">
+        {verdict}
+      </span>
 
       <div className="rows" data-testid="cost-rows">
         <div className="r head">
@@ -228,41 +282,6 @@ export function Breakdown({
         </div>
         {product.delivery === "we_deliver" && fuel == null && (
           <p className="help">Set the fuel amount for one trip in Settings.</p>
-        )}
-      </div>
-
-      <div className="whatif">
-        <div className="r">
-          <label className="label" htmlFor="whatif">
-            What if the price was
-          </label>
-          <b className="num" data-testid="whatif-price">{peso(whatIf)}</b>
-        </div>
-        <input
-          id="whatif"
-          type="range"
-          min={range.min}
-          max={range.max}
-          step={range.step}
-          value={whatIf}
-          onChange={(e) => setWhatIf(Number(e.target.value))}
-          aria-valuetext={`${peso(whatIf)}, profit ${peso(result.profit)}, ${percent(result.margin)} margin`}
-        />
-        <div className="r muted" style={{ fontSize: 13 }}>
-          <span>{peso(range.min)}</span>
-          <span>{peso(range.max)}</span>
-        </div>
-        {priceChanged && (
-          <div className="btn-row">
-            <button type="button" className="btn ghost small" onClick={() => setWhatIf(savedPrice)}>
-              Back to {peso(savedPrice)}
-            </button>
-            {onUsePrice && (
-              <button type="button" className="btn small" onClick={() => onUsePrice(whatIf)}>
-                Use {peso(whatIf)}
-              </button>
-            )}
-          </div>
         )}
       </div>
     </div>

@@ -402,7 +402,7 @@ export function orderSheets(pieces: number, parts: PartBreakdown[]): OrderSheets
 }
 
 /** Margin as a percentage rounded to one decimal, half away from zero. */
-function pctTenths(margin: number): number {
+export function pctTenths(margin: number): number {
   return Math.sign(margin) * (Math.round(Number((Math.abs(margin) * 1000).toFixed(6))) / 10);
 }
 

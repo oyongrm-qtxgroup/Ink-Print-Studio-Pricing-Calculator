@@ -7,7 +7,10 @@ import "@fontsource/ibm-plex-sans/500.css";
 import "@fontsource/ibm-plex-sans/600.css";
 import "@fontsource/ibm-plex-sans/700.css";
 import "./globals.css";
+import "@/components/scene/scene.css";
+import "@/components/scene/alive.css";
 import { AppProvider } from "@/components/AppProvider";
+import { PartyProvider } from "@/components/Party";
 import { ServiceWorker } from "@/components/ServiceWorker";
 
 export const metadata: Metadata = {
@@ -39,7 +42,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en-PH">
       <body>
-        <AppProvider>{children}</AppProvider>
+        <AppProvider>
+          <PartyProvider>{children}</PartyProvider>
+        </AppProvider>
         <ServiceWorker />
       </body>
     </html>

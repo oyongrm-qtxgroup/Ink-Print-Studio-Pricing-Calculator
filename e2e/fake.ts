@@ -20,9 +20,9 @@ export interface Fake {
   files: Set<string>;
   /** Paths removed from storage, in order. */
   removed: string[];
-  /** How many of the next product saves or photo uploads fail; answer: saves that go through, but say they failed. */
+  /** How many of the next product or order saves or photo uploads fail; answer: saves that go through, but say they failed. */
   fail: { save: number; upload: number; answer: number };
-  /** Milliseconds a product save takes, to test two quick taps. */
+  /** Milliseconds a product or order save takes, to test two quick taps. */
   saveDelay: number;
 }
 
@@ -83,6 +83,14 @@ function saveProduct(db: Db, p: Row) {
   db.products = [row, ...db.products.filter((r) => r.id !== p.id)];
 }
 
+/** What the database's save_order does: the order and its items replaced together. */
+function saveOrder(db: Db, o: Row) {
+  const { items, ...fields } = o as Row & { items: Row[] };
+  const before = db.orders.find((r) => r.id === o.id);
+  const order_items = items.map((x, position) => ({ id: `${o.id}-${position}`, position, ...x }));
+  db.orders = [{ created_at: new Date().toISOString(), ...before, ...fields, order_items }, ...db.orders.filter((r) => r !== before)];
+}
+
 async function answer(route: Route, fake: Fake) {
   const { db, writes } = fake;
   const req = route.request();
@@ -97,15 +105,16 @@ async function answer(route: Route, fake: Fake) {
   if (!url.pathname.startsWith("/rest/v1/")) return route.fulfill({ status: 404, json: { message: "not faked" } });
 
   const table = url.pathname.slice("/rest/v1/".length);
-  if (table === "rpc/save_product") {
-    const p = body(route).p as Row;
+  if (table === "rpc/save_product" || table === "rpc/save_order") {
+    const p = (body(route).p ?? body(route).o) as Row;
     writes.push({ method, table, body: p });
     if (fake.saveDelay) await new Promise((r) => setTimeout(r, fake.saveDelay));
     if (fake.fail.save > 0) {
       fake.fail.save--;
       return route.fulfill({ status: 500, json: { message: "The connection was lost." } });
     }
-    saveProduct(db, p);
+    if (table === "rpc/save_order") saveOrder(db, p);
+    else saveProduct(db, p);
     if (fake.fail.answer > 0) {
       fake.fail.answer--;
       return route.fulfill({ status: 500, json: { message: "The connection was lost." } });

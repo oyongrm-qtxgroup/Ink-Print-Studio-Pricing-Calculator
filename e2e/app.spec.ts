@@ -225,7 +225,7 @@ test("the breakdown matches the A3 calendar test case, and saves", async () => {
   await expect(page.getByText("Shop overhead, 12 min × 0.50")).toBeVisible();
 
   // Live what-if slider: profit and margin follow the price, cost does not move
-  const slider = page.getByLabel("What if the price was");
+  const slider = page.getByLabel("Try another price");
   await slider.fill("300");
   await expect(page.getByTestId("whatif-price")).toHaveText("₱300.00");
   await expect(page.getByTestId("profit")).toHaveText("₱92.48");
@@ -905,10 +905,11 @@ test("orders: paid, partly paid or not paid yet", async () => {
 
 test("the main screens look as approved", async () => {
   // Baselines are recorded on Linux; fonts render differently elsewhere.
+  // The place on top is another one every day, so it is masked.
   test.skip(process.platform !== "linux", "screenshot baselines are recorded on Linux");
   const shot = async (name: string) => {
     await page.evaluate(() => document.fonts.ready);
-    await expect(page).toHaveScreenshot(name, { animations: "disabled", mask: [page.locator("img")], maxDiffPixelRatio: 0.01 });
+    await expect(page).toHaveScreenshot(name, { animations: "disabled", mask: [page.locator("img"), page.locator(".place-view")], maxDiffPixelRatio: 0.01 });
   };
   await page.goto("/");
   await expect(page.getByTestId("product-list")).toBeVisible();
@@ -988,7 +989,7 @@ test("on a laptop: sidebar, wide lists, dialogs in the middle", async () => {
       await page.goto(path);
       await page.waitForLoadState("networkidle");
       await page.evaluate(() => document.fonts.ready);
-      await expect(page).toHaveScreenshot(name, { animations: "disabled", mask: [page.locator("img")], maxDiffPixelRatio: 0.01 });
+      await expect(page).toHaveScreenshot(name, { animations: "disabled", mask: [page.locator("img"), page.locator(".place-view")], maxDiffPixelRatio: 0.01 });
     }
   }
   await page.setViewportSize({ width: 390, height: 844 });
